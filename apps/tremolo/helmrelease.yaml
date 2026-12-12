@@ -26,7 +26,7 @@ spec:
     spec:
       chart: tremolo
       # The first release with guest access (auth.guest).
-      version: "0.45.0"
+      version: "0.46.0"
       sourceRef:
         kind: HelmRepository
         name: tremolo
