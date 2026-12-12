@@ -1,0 +1,16 @@
+# The public guest view: a Cloudflare tunnel to the tremolo-guest Service only, which serves
+# guests and nothing else. The LAN hostname (tremolo.lan.tapslab.com) stays the way in for accounts.
+apiVersion: networking.cfargotunnel.com/v1alpha2
+kind: Tunnel
+metadata:
+  name: tremolo-tunnel
+  namespace: tremolo
+spec:
+  cloudflare:
+    secret: cloudflare-api-token
+    domain: tapslab.com
+    accountId: "a5381a9e7dc8006a86499f0bba4d1183"
+  newTunnel:
+    name: tremolo-tunnel
+  deployPatch: |
+    {"spec":{"template":{"spec":{"containers":[{"name":"cloudflared","image":"cloudflare/cloudflared:2026.10.7"}]}}}}

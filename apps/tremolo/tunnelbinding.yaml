@@ -1,0 +1,16 @@
+apiVersion: networking.cfargotunnel.com/v1alpha1
+kind: TunnelBinding
+metadata:
+  name: tremolo-binding
+  namespace: tremolo
+tunnelRef:
+  kind: Tunnel
+  name: tremolo-tunnel
+subjects:
+  # tremolo-guest, never tremolo: the guest listener refuses account sign-ins.
+  - kind: Service
+    name: tremolo-guest
+    spec:
+      fqdn: tremolo.tapslab.com
+      path: /
+      protocol: http

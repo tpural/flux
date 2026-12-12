@@ -5,3 +5,7 @@ resources:
   - secret.yaml
   - ingest-tokens.yaml
   - helmrelease.yaml
+  - guest-secret.yaml
+  - cloudflare-secret.yaml
+  - tunnel.yaml
+  - tunnelbinding.yaml
