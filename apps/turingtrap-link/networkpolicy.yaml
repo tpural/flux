@@ -1,0 +1,61 @@
+# Nothing in the cluster may connect to the link pod, and it may reach only
+# DNS, the llama-swap gate and backend, tremolo's ingest, and WireGuard's
+# UDP port on the internet. Whatever happens on the VPS, this is all of the
+# homelab it can touch.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: turingtrap-link
+  namespace: turingtrap-link
+spec:
+  podSelector:
+    matchLabels:
+      app: turingtrap-link
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: llama-swap
+          podSelector:
+            matchLabels:
+              app: llama-swap-gate
+      ports:
+        - {protocol: TCP, port: 8080}
+        - {protocol: TCP, port: 9090}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: llama-swap
+          podSelector:
+            matchLabels:
+              app: llama-swap
+      ports:
+        - {protocol: TCP, port: 8080}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tremolo
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: tremolo
+      ports:
+        - {protocol: TCP, port: 4318}
+    # The tunnel itself (the endpoint is fixed by the Secret).
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+      ports:
+        - {protocol: UDP, port: 51820}

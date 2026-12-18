@@ -1,0 +1,10 @@
+# The homelab end of the WireGuard tunnel to the TuringTrap honeypot VPS
+# (github.com/tpural/TuringTrap, deploy/link). The pod dials out to the VPS
+# and passes on only LLM chat/status/wake and tremolo's OTLP ingest.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: turingtrap-link
+  labels:
+    # NET_ADMIN, for wg0 in the pod's own network namespace.
+    pod-security.kubernetes.io/enforce: privileged

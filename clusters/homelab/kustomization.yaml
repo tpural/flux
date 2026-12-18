@@ -27,6 +27,7 @@ resources:
 - ../../apps/kheck/flux.yaml
 - ../../apps/upkeeper/flux.yaml
 - ../../apps/searxng/flux.yaml
+- ../../apps/turingtrap-link/flux.yaml
 
 components:
 - config/metallb

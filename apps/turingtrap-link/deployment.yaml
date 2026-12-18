@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: turingtrap-link
+  namespace: turingtrap-link
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: turingtrap-link
+  template:
+    metadata:
+      labels:
+        app: turingtrap-link
+    spec:
+      serviceAccountName: turingtrap-link
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      affinity:
+        nodeAffinity:
+          # gpu01 sleeps; telemetry should keep flowing when it does.
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - {key: kubernetes.io/hostname, operator: NotIn, values: [gpu01]}
+        podAffinity:
+          # Useful only while tremolo is up, so live beside it.
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 50
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: tremolo
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: tremolo
+      containers:
+        - name: link
+          image: ghcr.io/tpural/turingtrap-link:0.1.0
+          envFrom:
+            - secretRef:
+                name: turingtrap-link
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              # wg0 and its address; nginx dropping its workers to nobody.
+              add: [NET_ADMIN, SETUID, SETGID, CHOWN]
+          readinessProbe:
+            # Ready while the VPS has answered a handshake in the last 3 minutes.
+            exec:
+              command: [sh, -c, 'h=$(cut -f2 /tmp/handshake 2>/dev/null); test -n "$h" && test $(( $(date +%s) - h )) -lt 180']
+            initialDelaySeconds: 35
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 96Mi
