@@ -587,7 +587,7 @@ spec:
           FOR = "10m"
 
           def check(now):
-              if not logs("service.name:=turingtrap type:=watch_heartbeat", since = "7d", limit = 1):
+              if not logs("service.name:=turingtrap type:=watch_heartbeat", since = "168h", limit = 1):
                   return ok()
               if not metric("max(max_over_time(turingtrap_up[10m]))"):
                   return ok()  # the whole VPS is quiet: turingtrap-down covers it
