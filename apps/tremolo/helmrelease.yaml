@@ -333,7 +333,7 @@ spec:
           # Sessions, and the one you opened
           - title: Sessions that got in (open one to replay it below)
             type: logs
-            query: 'service.name:=turingtrap type:=session_end commands:>0 -test:=true'
+            query: 'service.name:=turingtrap type:=session_end -"0 commands" -test:=true'
             link: "?session={session}"
             width: 12
           - title: Session replay
