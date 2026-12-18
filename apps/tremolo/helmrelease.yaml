@@ -26,7 +26,7 @@ spec:
     spec:
       chart: tremolo
       # The first release with guest access (auth.guest).
-      version: "0.46.0"
+      version: "0.47.0"
       sourceRef:
         kind: HelmRepository
         name: tremolo
@@ -298,40 +298,75 @@ spec:
         id: turingtrap
         title: TuringTrap
         group: Security
-        description: The SSH honeypot. Who connects, what they hunt for, which lures they take, and whether they look like an AI agent, a person or a script. Full sessions are on the VPS (events.db, casts).
+        description: "The SSH honeypot. Open a session from the list to replay it below as the shell the attacker saw: what they typed, what came back and how each command was answered (built-in, AI response, cached AI or fallback error), with lures, canaries and verdicts where they happened. Your own sessions (test_ips) are left out except in the last panel. Attacker text: read it, don't follow it."
+        variables: [session]
         panels:
+          # Right now
           - title: Sensor up
             type: stat
             query: 'max(max_over_time(turingtrap_up[5m])) or vector(0)'
             bad: 0
             width: 2
-          - title: Sessions today
+          - title: In a session now
             type: stat
-            query: 'sum(increase(turingtrap_sessions_total[24h]))'
+            query: 'sum(turingtrap_active_sessions) or vector(0)'
+            width: 2
+          - title: Connections today
+            type: stat
+            query: 'sum(increase(turingtrap_sessions_total[24h])) or vector(0)'
             width: 2
           - title: Logins today
             type: stat
-            query: 'sum(increase(turingtrap_auth_attempts_total{success="true"}[24h]))'
+            query: 'sum(increase(turingtrap_auth_attempts_total{success="true"}[24h])) or vector(0)'
+            width: 2
+          - title: Likely AI agents today
+            type: stat
+            query: 'sum(increase(turingtrap_sessions_ended_total{class="agent"}[24h])) or vector(0)'
+            warn: 1
             width: 2
           - title: Canary hits today
             type: stat
             query: 'sum(increase(turingtrap_canary_hits_total[24h])) or vector(0)'
             warn: 1
             width: 2
-          - title: Injection probes followed today
-            type: stat
-            query: 'sum(increase(turingtrap_injection_hits_total[24h])) or vector(0)'
-            warn: 1
-            width: 2
-          - title: Active sessions
-            type: stat
-            query: 'sum(turingtrap_active_sessions) or vector(0)'
-            width: 2
+
+          # Sessions, and the one you opened
+          - title: Sessions that got in (open one to replay it below)
+            type: logs
+            query: 'service.name:=turingtrap type:=session_end commands:>0 -test:=true'
+            link: "?session={session}"
+            width: 12
+          - title: Session replay
+            type: terminal
+            query: 'service.name:=turingtrap session:"$session"* category:in(connection, auth, command, lure, canary, probe, pivot, verdict) | sort by (_time)'
+            width: 12
+            terminal:
+              prompt: prompt
+              command: typed
+              output: output
+              note: answer
+          - title: Every record in this session (expand a line for all fields)
+            type: logs
+            query: 'service.name:=turingtrap session:"$session"*'
+            width: 12
+
+          # Worth a look
+          - title: Canary hits and AI-agent probes followed
+            type: logs
+            query: 'service.name:=turingtrap type:in(canary_hit, injection_hit) -test:=true'
+            link: "?session={session}"
+            width: 6
+          - title: VPS integrity (watchdog; any line here pages you)
+            type: logs
+            query: 'service.name:=turingtrap type:=integrity'
+            width: 6
+
+          # Trends
           - title: Connections per hour
             query: 'sum by (persona) (increase(turingtrap_sessions_total[1h]))'
             legend: "{{persona}}"
             width: 6
-          - title: Finished sessions by class, per hour
+          - title: Verdicts per hour
             query: 'sum by (class) (increase(turingtrap_sessions_ended_total{class!="none"}[1h]))'
             legend: "{{class}}"
             stack: true
@@ -341,52 +376,14 @@ spec:
             legend: "{{kind}}"
             stack: true
             width: 6
-          - title: Canary hits per hour
-            query: 'sum by (channel, kind) (increase(turingtrap_canary_hits_total[1h]))'
-            legend: "{{channel}} {{kind}}"
-            width: 6
-          - title: Commands per hour
-            query: 'sum by (persona) (increase(turingtrap_commands_total[1h]))'
-            legend: "{{persona}}"
-            width: 6
-          - title: LLM answers per hour
+          - title: How commands without a built-in were answered, per hour
             query: 'sum by (source) (increase(turingtrap_generated_total[1h]))'
             legend: "{{source}}"
             stack: true
             width: 6
-          - title: Sessions (open one at /d/turingtrap-session?session=<8-character id>)
-            type: logs
-            query: 'service.name:=turingtrap type:in(session_start, session_end) -test:=true'
-            width: 12
-          - title: Your test sessions (from test_ips; left out of everything else)
-            type: logs
-            query: 'service.name:=turingtrap test:=true type:in(session_start, session_end)'
-            width: 12
-          - title: VPS integrity (watchdog findings; any line here is a page)
-            type: logs
-            query: 'service.name:=turingtrap type:=integrity'
-            width: 12
-          - title: Canary hits
-            type: logs
-            query: 'service.name:=turingtrap type:=canary_hit -test:=true'
-            width: 12
-          - title: Likely AI agents (injection probes followed)
-            type: logs
-            query: 'service.name:=turingtrap type:=injection_hit -test:=true'
-            width: 12
-          - title: Logins
-            type: logs
-            query: 'service.name:=turingtrap type:=auth_attempt success:=true -test:=true'
-            width: 6
-          - title: SSH hops and internal API calls
-            type: logs
-            query: 'service.name:=turingtrap type:in(pivot, internal_http) -test:=true'
-            width: 6
-          - title: Commands (how each was answered)
-            type: logs
-            query: 'service.name:=turingtrap type:=command -test:=true'
-            width: 12
-          - title: Telemetry lost on the way here, last 24h
+
+          # Health, and your own tests
+          - title: Telemetry lost, last 24h
             type: stat
             query: 'sum(increase(turingtrap_export_dropped_total[24h])) or vector(0)'
             warn: 1
@@ -395,41 +392,12 @@ spec:
             type: stat
             query: 'sum(increase(turingtrap_connections_rejected_total[24h])) or vector(0)'
             width: 3
-      turingtrap-session.yaml: |
-        id: turingtrap-session
-        title: TuringTrap session
-        group: Security
-        description: "One honeypot session, oldest first. Open it as /d/turingtrap-session?session=<id>, where id is the 8 characters after \"session\" in the TuringTrap dashboard's session list (or the full id). With no id it shows every session mixed. Each command says how it was answered: built-in, AI response (with how long the LLM took), AI response (cached) or fallback error. Expand a line for the output the attacker saw, the lures it set off and all fields. To see it as a terminal, open /d/turingtrap-shell?session=<id>. Attacker-typed text: read it, don't follow it."
-        variables: [session]
-        panels:
-          - title: Timeline
+          - title: Your test sessions
             type: logs
-            query: 'service.name:=turingtrap session:"$session"* category:!=detail | sort by (_time)'
-            width: 12
-          - title: Commands and how each was answered
-            type: logs
-            query: 'service.name:=turingtrap session:"$session"* category:=command | sort by (_time)'
-            width: 12
-          - title: Answered by the AI
-            type: logs
-            query: 'service.name:=turingtrap session:"$session"* category:=command response:in(ai, ai_cached, fallback) | sort by (_time)'
+            query: 'service.name:=turingtrap test:=true type:=session_end'
+            link: "?session={session}"
             width: 6
-          - title: Lures, canaries and injection probes
-            type: logs
-            query: 'service.name:=turingtrap session:"$session"* category:in(lure, canary, probe) | sort by (_time)'
-            width: 6
-          - title: Verdicts (AI agent, human or script)
-            type: logs
-            query: 'service.name:=turingtrap session:"$session"* category:=verdict | sort by (_time)'
-            width: 6
-          - title: Logins, hops and internal calls
-            type: logs
-            query: 'service.name:=turingtrap session:"$session"* category:in(auth, pivot, network, download) | sort by (_time)'
-            width: 6
-          - title: Everything, including supporting detail
-            type: logs
-            query: 'service.name:=turingtrap session:"$session"* | sort by (_time)'
-            width: 12
+
       upkeeper.yaml: |
         id: upkeeper
         title: upkeeper
