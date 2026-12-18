@@ -298,8 +298,8 @@ spec:
         id: turingtrap
         title: TuringTrap
         group: Security
-        description: "The SSH honeypot. Open a session from the list to replay it below as the shell the attacker saw: what they typed, what came back and how each command was answered (built-in, AI response, cached AI or fallback error), with lures, canaries and verdicts where they happened. Your own sessions (test_ips) are left out except in the last panel. Attacker text: read it, don't follow it."
-        variables: [session]
+        description: "The SSH honeypot. Open someone from the list to replay everything they did below, every session in order as the shell the attacker saw: what they typed, what came back and how each command was answered (built-in, AI response, cached AI or fallback error), with lures, canaries and verdicts where they happened. Your own sessions (test_ips) are left out except in the last panel. Attacker text: read it, don't follow it."
+        variables: [ip]
         panels:
           # Right now
           - title: Sensor up
@@ -331,30 +331,30 @@ spec:
             width: 2
 
           # Sessions, and the one you opened
-          - title: Sessions that got in (open one to replay it below)
+          - title: Who got in (one line per address, newest first; open one to replay everything they did below, live too)
             type: logs
-            query: 'service.name:=turingtrap type:=session_end -"0 commands" -test:=true'
-            link: "?session={session}"
+            query: 'service.name:=turingtrap type:=auth_attempt success:=true -test:=true | first 1 by (_time desc) partition by (src_ip) | format "<src_ip> · <username> logged in to <persona>" as _msg | sort by (_time desc)'
+            link: "?ip={src_ip}"
             width: 12
-          - title: Session replay
+          - title: Replay (every session from this address, in order; failed logins left out)
             type: terminal
-            query: 'service.name:=turingtrap session:"$session"* category:in(connection, auth, command, lure, canary, probe, pivot, verdict) | sort by (_time)'
+            query: 'service.name:=turingtrap src_ip:="$ip" category:in(connection, auth, command, lure, canary, probe, pivot, verdict) -success:=false -"ended (no_auth)" -type:=exec | sort by (_time)'
             width: 12
             terminal:
               prompt: prompt
               command: typed
               output: output
               note: answer
-          - title: Every record in this session (expand a line for all fields)
+          - title: Every record from this address (expand a line for all fields)
             type: logs
-            query: 'service.name:=turingtrap session:"$session"*'
+            query: 'service.name:=turingtrap src_ip:="$ip"'
             width: 12
 
           # Worth a look
           - title: Canary hits and AI-agent probes followed
             type: logs
             query: 'service.name:=turingtrap type:in(canary_hit, injection_hit) -test:=true'
-            link: "?session={session}"
+            link: "?ip={src_ip}"
             width: 6
           - title: VPS integrity (watchdog; any line here pages you)
             type: logs
@@ -395,7 +395,7 @@ spec:
           - title: Your test sessions
             type: logs
             query: 'service.name:=turingtrap test:=true type:=session_end'
-            link: "?session={session}"
+            link: "?ip={src_ip}"
             width: 6
 
       upkeeper.yaml: |
