@@ -39,7 +39,7 @@ spec:
                     app.kubernetes.io/name: tremolo
       containers:
         - name: link
-          image: ghcr.io/tpural/turingtrap-link:0.1.0
+          image: ghcr.io/tpural/turingtrap-link:0.1.1
           envFrom:
             - secretRef:
                 name: turingtrap-link

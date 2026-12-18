@@ -27,4 +27,4 @@ web:
   allow: [kubernetes.io, fluxcd.io, docs.victoriametrics.com, github.com, opentelemetry.io, helm.sh,
           docs.cilium.io, istio.io, cert-manager.io, metallb.io, prometheus.io, stackoverflow.com,
           serverfault.com, raspberrypi.com, docs.nvidia.com, etcd.io, docs.docker.com, containerd.io]
-  private: [tapslab, gridtie, angelorooms, possum, tremolo, upkeeper, portfolio-site]
+  private: [tapslab, gridtie, angelorooms, possum, tremolo, upkeeper, portfolio-site, turingtrap]
