@@ -54,6 +54,14 @@ spec:
             app: home-assistant
       toPorts:
         - ports: [{port: "8123", protocol: TCP}]
+    # The AI that writes dashboard summaries. Its gate only: not the model server, nor the gate's
+    # admin port.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: llama-swap
+            app: llama-swap-gate
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
 ---
 # The stores answer tremolo and connect to nothing.
 apiVersion: cilium.io/v2

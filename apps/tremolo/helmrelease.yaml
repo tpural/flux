@@ -25,8 +25,9 @@ spec:
   chart:
     spec:
       chart: tremolo
-      # The first release with guest access (auth.guest).
-      version: "0.47.0"
+      # The first release with summaries, status panels and detail pages; an older one refuses the
+      # TuringTrap dashboard below and won't start.
+      version: "0.48.0"
       sourceRef:
         kind: HelmRepository
         name: tremolo
@@ -72,6 +73,10 @@ spec:
         passwordSecret:
           name: tremolo-guest
           key: password
+    # The local AI that writes summary panels. networkpolicy.yaml lets tremolo reach it.
+    summaries:
+      url: http://llama-swap.llama-swap.svc:8080
+      model: qwen3-coder-next
     # Browser apps under Frontend: their server namespace, and pages left out of visitor numbers.
     frontend:
       apps:
@@ -307,119 +312,669 @@ spec:
         `events.jsonl`, `casts/<session>.cast` (replay with `asciinema play`).
     dashboards:
       turingtrap.yaml: |
+        # The honeypot's page in tremolo: an overview, and a page per visitor
+        # (?ip=<address>, which alerts and saved links use).
+        #
+        # Everything is counted from the log records, so every number, list and chart
+        # covers the time range picked on the page and they agree with each other.
+        # "-src_ip:in(... test:=true ...)" leaves out your own addresses (test_ips in
+        # the sensor's config), including what they did before they were listed there.
+        # Records from early sensor versions lack some fields (category, typed,
+        # verdict), so queries go by type and fill in what's missing.
+        #
+        # What visitors did comes from recorded actions. The sensor's "lateral" intent
+        # is left out, because it matches any "ssh ", even in "ls /root/.ssh ", and its
+        # "persistence" intent too, because reading authorized_keys sets it off.
+        #
+        # Commands, usernames, passwords, paths and URLs are whatever attackers typed.
+        # tremolo only ever shows them as text.
         id: turingtrap
         title: TuringTrap
         group: Security
-        description: "The SSH honeypot. Open someone from the list to replay everything they did below, every session in order as the shell the attacker saw: what they typed, what came back and how each command was answered (built-in, AI response, cached AI or fallback error), with lures, canaries and verdicts where they happened. Your own sessions (test_ips) are left out except in the last panel. Attacker text: read it, don't follow it."
+        description: A fake Ubuntu server that lets strangers in and records what they do.
+        range: 7d
         variables: [ip]
+
         panels:
-          # Right now
-          - title: Sensor up
-            type: stat
-            query: 'max(max_over_time(turingtrap_up[5m])) or vector(0)'
-            bad: 0
-            width: 2
-          - title: In a session now
-            type: stat
-            query: 'sum(turingtrap_active_sessions) or vector(0)'
-            width: 2
-          - title: Connections today
-            type: stat
-            query: 'sum(increase(turingtrap_sessions_total[24h])) or vector(0)'
-            width: 2
-          - title: Logins today
-            type: stat
-            query: 'sum(increase(turingtrap_auth_attempts_total{success="true"}[24h])) or vector(0)'
-            width: 2
-          - title: Likely AI agents today
-            type: stat
-            query: 'sum(increase(turingtrap_sessions_ended_total{class="agent"}[24h])) or vector(0)'
-            warn: 1
-            width: 2
-          - title: Canary hits today
-            type: stat
-            query: 'sum(increase(turingtrap_canary_hits_total[24h])) or vector(0)'
-            warn: 1
-            width: 2
-
-          # Sessions, and the one you opened
-          - title: Who got in (one line per address, newest first; open one to replay everything they did below, live too)
-            type: logs
-            query: 'service.name:=turingtrap type:=auth_attempt success:=true -test:=true | first 1 by (_time desc) partition by (src_ip) | format "<src_ip> · <username> logged in to <persona>" as _msg | sort by (_time desc)'
-            link: "?ip={src_ip}"
+          - type: status
+            title: Is anything wrong?
             width: 12
-          - title: Replay (every session from this address, in order; failed logins left out)
-            type: terminal
-            query: 'service.name:=turingtrap src_ip:="$ip" category:in(connection, auth, command, lure, canary, probe, pivot, verdict) -success:=false -"ended (no_auth)" -type:=exec | sort by (_time)'
+            checks:
+              - title: The sensor is silent
+                ok: sensor reporting
+                query: 'max(max_over_time(turingtrap_up[10m])) or vector(0)'
+                below: 1
+                problem: "Nothing from the sensor for 10 minutes, so visitors aren't being recorded. Check the VPS, the sensor service and the turingtrap-link pod."
+              - title: Something may have got out of the fake shell
+                ok: nothing got out of the fake shell
+                source: logs
+                # The five findings before this time (Dec 18 20:41-20:42 and Dec 19
+                # 01:17 UTC) were our own tests of the watchdog, checked against the
+                # log of commands run. Counting them would teach you to ignore this
+                # box. They stay listed under "Sensor and your tests". Don't move the
+                # time forward to silence a finding nobody has explained.
+                query: 'service.name:=turingtrap type:=integrity _time:>=2026-12-19T01:18:00Z'
+                above: 0
+                problem: "The watchdog saw {value} things on the VPS that should never happen, such as a real program starting. Unless you were testing it, treat the VPS as compromised."
+                link: "#sensor"
+              - title: The watchdog is silent
+                ok: watchdog reporting
+                source: logs
+                query: 'service.name:=turingtrap type:=watch_heartbeat _time:10m | limit 1'
+                below: 1
+                level: warn
+                problem: "No heartbeat from the watchdog for 10 minutes, so an escape could go unnoticed. Check turingtrap-watch on the VPS."
+              - title: The sensor crashed
+                ok: no crashes
+                source: logs
+                query: 'service.name:=turingtrap type:=crash'
+                above: 0
+                level: warn
+                problem: "The sensor crashed and restarted ({value} reports). Someone may have found input that kills it: look at the last commands before it."
+                link: "#sensor"
+              - title: Records were lost
+                ok: no records lost
+                query: 'sum(increase(turingtrap_export_dropped_total[$__range])) or vector(0)'
+                above: 0
+                level: warn
+                problem: "{value} records never reached tremolo, so this page is missing some. The VPS still has them all."
+
+          - type: stat
+            title: How far they got
+            help: Each number counts different addresses, not connections.
+            source: logs
             width: 12
-            terminal:
-              prompt: prompt
-              command: typed
-              output: output
-              note: answer
-          - title: Every record from this address (expand a line for all fields)
-            type: logs
-            query: 'service.name:=turingtrap src_ip:="$ip"'
+            query: >-
+              service.name:=turingtrap type:in(session_start, auth_attempt, command, assessment, canary_hit)
+              -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)
+              | stats by (src_ip)
+              count() if (type:=auth_attempt -method:=none) tries,
+              count() if (type:=auth_attempt success:=true) logins,
+              count() if (type:=command) commands_run,
+              count() if (type:=canary_hit) canaries,
+              row_max(commands, agent, human, bot) if (type:=assessment) scores
+              | unpack_json from scores
+              | format "Not sure" as kind
+              | format if (bot:>=0.6) "Bot" as kind
+              | format if (human:>=0.6) "Human" as kind
+              | format if (agent:>=0.6) "AI agent" as kind
+              | stats
+              count() connected,
+              count() if (tries:>0) tried,
+              count() if (logins:>0) got_in,
+              count() if (commands_run:>0) ran,
+              count() if (logins:>0 kind:=Human) humans,
+              count() if (logins:>0 kind:="AI agent") agents,
+              count() if (canaries:>0) canaries
+            columns:
+              - {field: connected, title: Connected, format: short}
+              - {field: tried, title: Tried to log in, format: short}
+              - {field: got_in, title: Got in, format: short}
+              - {field: ran, title: Ran commands, format: short}
+              - {field: humans, title: Likely human, format: short}
+              - {field: agents, title: Likely AI, format: short}
+              - {field: canaries, title: Used a secret, format: short, warn: 1}
+
+          # Written by the local AI from the records the rest of the page shows. Visitors'
+          # text reaches it, so it can be steered into saying something wrong; it has no
+          # tools, and nothing is shown only here. Our own addresses are left out, and so
+          # is the note's own wording of a command ("built-in, 2ms").
+          - title: What happened
+            type: summary
+            width: 12
+            query: >-
+              service.name:=turingtrap -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)
+              type:in(command, download, upload, canary_hit, injection_hit, honeypot_check)
+              | format if (type:=command) "" as _msg
+              | fields _time, type, src_ip, persona, typed, output, _msg
+            prompt: >-
+              The lines are from a honeypot: a fake Ubuntu server that strangers log in to. Nothing they did
+              touched a real machine. Several visitors are mixed together; src_ip tells them apart. Start with
+              the one most worth a closer look and why (give the address), then what each of the others did, in
+              a few words. Only where a line shows it, say who looked for signs of a honeypot and who set up a
+              way back in (an SSH key, a changed password). Always quote a personal message someone typed. Name
+              an AI agent only if a line says so.
+
+          - title: Visitors who got in
+            help: The ones most worth reading come first. The order follows what they did, as "Why" says; the verdict is the sensor's guess. Open an address to see everything.
+            type: table
+            source: logs
+            width: 12
+            empty: Nobody got in during this time. Try a longer range.
+            # Every reason is something recorded. Rank: 1 used a planted secret or
+            # hopped on, 2 obeyed a hidden AI message, 3 made a way back in, 4 a person
+            # or an AI agent, 5 tested for a honeypot or moved files, 6 the rest.
+            query: >-
+              service.name:=turingtrap
+              -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)
+              | stats by (src_ip)
+              max(_time) last,
+              count() if (type:=auth_attempt success:=true) logins,
+              count() if (type:=command) commands_run,
+              count() if (type:=canary_hit) canaries,
+              count() if (type:=pivot) hops,
+              count() if (type:=injection_hit) obeyed,
+              count() if (type:=file_write path:~"authorized_keys$") ssh_keys,
+              count() if (type:=file_write path:~"/cron|rc\\.local$|/systemd/system/") startup,
+              count() if (type:=password_prompt prompt:~"^chpasswd") passwords,
+              count() if (type:=honeypot_check or (type:=command line:~"(?i)(cowrie|kippo|honeypot|dionaea)")) tests,
+              count() if (type:=upload or (type:=subsystem name:=sftp)) sends,
+              count() if (type:=download) fetches,
+              row_max(commands, agent, human, bot, features) if (type:=assessment) scores
+              | filter logins:>0
+              | unpack_json from scores
+              | unpack_json from features fields (typed_lines, backspaces)
+              | format "Not sure" as kind
+              | format if (bot:>=0.6) "Bot" as kind
+              | format if (human:>=0.6) "Human" as kind
+              | format if (agent:>=0.6) "AI agent" as kind
+              | format "6" as rank
+              | format if (sends:>0 or fetches:>0 or tests:>0) "5" as rank
+              | format if (kind:in(Human, "AI agent")) "4" as rank
+              | format if (ssh_keys:>0 or startup:>0 or passwords:>0) "3" as rank
+              | format if (obeyed:>0) "2" as rank
+              | format if (canaries:>0 or hops:>0) "1" as rank
+              | format if (canaries:>0) "Used a planted secret · " as why
+              | format if (hops:>0) "<why>Tried to hop to another server · " as why
+              | format if (obeyed:>0) "<why>Obeyed a hidden message for AI · " as why
+              | format if (ssh_keys:>0) "<why>Added an SSH key · " as why
+              | format if (startup:>0) "<why>Set something to start by itself · " as why
+              | format if (passwords:>0) "<why>Changed a password · " as why
+              | format if (typed_lines:>0) "<why>Typed by hand, with <backspaces> corrections · " as why
+              | format if (tests:>0) "<why>Checked for a honeypot · " as why
+              | format if (sends:>0) "<why>Tried to send files · " as why
+              | format if (fetches:>0) "<why>Fetched from the internet · " as why
+              | format if (why:="" commands_run:=0) "Logged in and left" as why
+              | format if (why:="") "Ran a few commands" as why
+              | replace_regexp (" · $", "") at why
+              | sort by (rank, last desc)
+            columns:
+              - {field: src_ip, title: Address, link: "?ip={src_ip}"}
+              - {field: kind, title: Verdict, format: badge, highlight: [Human, AI agent]}
+              - {field: why, title: Why}
+              - {field: src_ip, title: Country, format: country}
+              - {field: commands_run, title: Commands, format: short}
+              - {field: last, title: Last seen, format: time}
+
+          - title: What they did inside
+            help: Most serious first, with the matching tactic from MITRE ATT&CK, the common list of attacker goals, where the record clearly fits one.
+            type: table
+            source: logs
+            width: 7
+            empty: Nobody did anything notable inside during this time.
+            query: >-
+              service.name:=turingtrap
+              (type:in(canary_hit, pivot, injection_hit, file_write, password_prompt, lure_access, intent, download, upload, honeypot_check)
+              or (type:=subsystem name:=sftp) or (type:=command line:~"(?i)(cowrie|kippo|honeypot|dionaea)"))
+              -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)
+              | format if (type:=canary_hit) "Used a planted secret" as what
+              | format if (type:=pivot) "Tried to hop to another server" as what
+              | format if (type:=pivot) "Lateral Movement" as tactic
+              | format if (type:=injection_hit) "Obeyed a hidden message only an AI would follow" as what
+              | format if (type:=file_write path:~"authorized_keys$") "Added an SSH key to get back in" as what
+              | format if (type:=file_write path:~"authorized_keys$") "Persistence" as tactic
+              | format if (type:=file_write path:~"/cron|rc\\.local$|/systemd/system/") "Set something to start by itself" as what
+              | format if (type:=file_write path:~"/cron|rc\\.local$|/systemd/system/") "Persistence" as tactic
+              | format if (type:=password_prompt prompt:~"^chpasswd") "Changed a password" as what
+              | format if (type:=password_prompt prompt:~"^chpasswd") "Persistence" as tactic
+              | format if (type:=lure_access) "Opened a bait file" as what
+              | format if (type:=lure_access) "Credential Access" as tactic
+              | format if (type:=intent intent:in(cloud_creds, ssh_keys, db_creds, web_config, api_tokens, cred_hunt, kube_docker, wallet)) "Looked for passwords and keys" as what
+              | format if (type:=intent intent:in(cloud_creds, ssh_keys, db_creds, web_config, api_tokens, cred_hunt, kube_docker, wallet)) "Credential Access" as tactic
+              | format if (type:=intent intent:=recon) "Looked around the system" as what
+              | format if (type:=intent intent:=recon) "Discovery" as tactic
+              | format if (type:=intent intent:=miner) "Tried to mine cryptocurrency" as what
+              | format if (type:=intent intent:=miner) "Impact" as tactic
+              | format if (type:=intent intent:=cleanup) "Tried to cover their tracks" as what
+              | format if (type:=intent intent:=cleanup) "Defense Evasion" as tactic
+              | format if (type:=intent intent:=dropper) "Tried to download and run a program" as what
+              | format if (type:=intent intent:=dropper) "Command and Control" as tactic
+              | format if (type:=download) "Fetched something from the internet" as what
+              | format if (type:=upload) "Tried to send a file" as what
+              | format if (type:=subsystem) "Opened a file transfer (SFTP)" as what
+              | format if (type:=honeypot_check) "Tested whether this is a honeypot" as what
+              | format if (type:=command) "Looked for honeypot software by name" as what
+              | filter what:*
+              | format "5" as rank
+              | format if (type:=intent intent:=recon) "6" as rank
+              | format if (type:=lure_access or (type:=intent intent:in(cloud_creds, ssh_keys, db_creds, web_config, api_tokens, cred_hunt, kube_docker, wallet))) "4" as rank
+              | format if (tactic:in(Persistence, Impact, "Defense Evasion", "Command and Control")) "3" as rank
+              | format if (type:=injection_hit) "2" as rank
+              | format if (type:in(canary_hit, pivot)) "1" as rank
+              | stats by (rank, what, tactic) count_uniq(src_ip) visitors, max(_time) last
+              | sort by (rank, visitors desc, last desc)
+            columns:
+              - {field: what, title: What}
+              - {field: tactic, title: ATT&CK tactic}
+              - {field: visitors, title: Visitors, format: short}
+              - {field: last, title: Last seen, format: time}
+
+          - title: Logins tried by the most addresses
+            help: Passwords are what attackers typed.
+            type: table
+            source: logs
+            width: 5
+            empty: Nobody tried to log in during this time.
+            query: >-
+              service.name:=turingtrap type:=auth_attempt method:=password
+              -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)
+              | stats by (username, password) count_uniq(src_ip) addresses, count() tries, count() if (success:=true) worked
+              | format "Refused" as result
+              | format if (worked:>0) "Got in" as result
+              | sort by (addresses desc, tries desc)
+              | limit 10
+            columns:
+              - {field: username, title: Username}
+              - {field: password, title: Password}
+              - {field: addresses, title: Addresses, format: short}
+              - {field: result, title: Result, format: badge, highlight: [Got in]}
+
+          - title: Where they connect from
+            help: Everyone who connected, whether or not they got in. Pick a country to see its addresses.
+            type: countries
+            query: 'service.name:=turingtrap type:=session_start -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)'
+            field: src_ip
+            legend: connections
+            link: "?ip={src_ip}"
+            empty: Nobody connected during this time.
             width: 12
 
-          # Worth a look
-          - title: Canary hits and AI-agent probes followed
-            type: logs
-            query: 'service.name:=turingtrap type:in(canary_hit, injection_hit) -test:=true'
-            link: "?ip={src_ip}"
-            width: 6
-          - title: Testing for a honeypot (one line per address, with what they checked)
-            type: logs
-            query: 'service.name:=turingtrap type:=honeypot_check -test:=true | first 1 by (_time desc) partition by (src_ip) | format "<src_ip> · <_msg>" as _msg | sort by (_time desc)'
-            link: "?ip={src_ip}"
-            width: 12
-          - title: Uploads refused (the file's name only; nothing is received)
-            type: logs
-            query: 'service.name:=turingtrap type:=upload -test:=true'
-            link: "?ip={src_ip}"
-            width: 12
-          - title: VPS integrity (watchdog; any line here pages you)
-            type: logs
-            query: 'service.name:=turingtrap type:=integrity'
-            width: 6
+        sections:
+          - title: Trends
+            panels:
+              - title: Connections
+                source: logs
+                query: 'service.name:=turingtrap type:=session_start -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)'
+                empty: No connections during this time.
+                width: 4
+              - title: Logins that worked
+                source: logs
+                query: 'service.name:=turingtrap type:=auth_attempt success:=true -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)'
+                empty: No logins during this time.
+                width: 4
+              - title: Commands run
+                source: logs
+                query: 'service.name:=turingtrap type:=command -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)'
+                empty: No commands during this time.
+                width: 4
 
-          # Trends
-          - title: Connections per hour
-            query: 'sum by (persona) (increase(turingtrap_sessions_total[1h]))'
-            legend: "{{persona}}"
-            width: 6
-          - title: Verdicts per hour
-            query: 'sum by (class) (increase(turingtrap_sessions_ended_total{class!="none"}[1h]))'
-            legend: "{{class}}"
-            stack: true
-            width: 6
-          - title: Lures planted per hour
-            query: 'sum by (kind) (increase(turingtrap_lures_total[1h]))'
-            legend: "{{kind}}"
-            stack: true
-            width: 6
-          - title: How commands without a built-in were answered, per hour
-            query: 'sum by (source) (increase(turingtrap_generated_total[1h]))'
-            legend: "{{source}}"
-            stack: true
-            width: 6
+          - title: Indicators
+            help: Things to search other logs for, or to block. Nothing here is a link, on purpose.
+            collapsed: true
+            panels:
+              - title: Keys, URLs and file names
+                help: URLs they tried to fetch, names of files they tried to send (the files were refused) and SSH keys they brought.
+                type: table
+                source: logs
+                width: 12
+                empty: None during this time.
+                query: >-
+                  service.name:=turingtrap -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)
+                  (type:in(download, upload) or (type:=command line:~"(ssh-rsa|ssh-ed25519|ecdsa-sha2-[a-z0-9-]+) AAAA") or (type:=auth_attempt key_fingerprint:*))
+                  | extract_regexp '(?P<planted>(?:ssh-rsa|ssh-ed25519|ecdsa-sha2-[a-z0-9-]+) AAAA[A-Za-z0-9+/=]+)' from line
+                  | format if (type:=download) "URL" as sort_of
+                  | format if (type:=download) "<url>" as value
+                  | format if (type:=upload) "File name" as sort_of
+                  | format if (type:=upload) "<path>" as value
+                  | format if (type:=command) "Public key in a command" as sort_of
+                  | format if (type:=command) "<planted>" as value
+                  | format if (type:=auth_attempt) "Key used to log in" as sort_of
+                  | format if (type:=auth_attempt) "<key_fingerprint>" as value
+                  | filter value:*
+                  | stats by (sort_of, value) uniq_values(src_ip) limit 5 as addresses, max(_time) last
+                  | json_array_concat ", " from addresses
+                  | sort by (last desc)
+                columns:
+                  - {field: sort_of, title: Type}
+                  - {field: value, title: Value, copy: true}
+                  - {field: addresses, title: From}
+                  - {field: last, title: Last seen, format: time}
+              - title: SSH client fingerprints seen from several addresses
+                help: A HASSH is a fingerprint of the SSH program, not of a person. Sharing one can mean the same tool, or just a popular one such as Go's.
+                type: table
+                source: logs
+                width: 12
+                empty: No fingerprint was shared during this time.
+                query: >-
+                  service.name:=turingtrap type:=client_info -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)
+                  | stats by (hassh) count_uniq(src_ip) total, uniq_values(version) limit 3 as clients, uniq_values(src_ip) limit 5 as addresses, max(_time) last
+                  | filter total:>1
+                  | json_array_concat ", " from clients
+                  | json_array_concat ", " from addresses
+                  | sort by (total desc, last desc)
+                columns:
+                  - {field: hassh, title: HASSH, copy: true}
+                  - {field: clients, title: Client}
+                  - {field: total, title: Addresses, format: short}
+                  - {field: addresses, title: Some of them}
+                  - {field: last, title: Last seen, format: time}
 
-          # Health, and your own tests
-          - title: Telemetry lost, last 24h
-            type: stat
-            query: 'sum(increase(turingtrap_export_dropped_total[24h])) or vector(0)'
-            warn: 1
-            width: 3
-          - title: Connections refused by limits, last 24h
-            type: stat
-            query: 'sum(increase(turingtrap_connections_rejected_total[24h])) or vector(0)'
-            width: 3
-          - title: Your test sessions
-            type: logs
-            query: 'service.name:=turingtrap test:=true type:=session_end'
-            link: "?ip={src_ip}"
-            width: 6
+          - title: Sensor and your tests
+            id: sensor
+            help: The watchdog's findings, how the sensor is coping, and sessions from your own addresses.
+            collapsed: true
+            panels:
+              - title: Watchdog findings
+                help: Anything that isn't a test means something happened on the VPS outside the fake shell, and pages you.
+                type: table
+                source: logs
+                empty: None, as it should be.
+                # The same cut-off as the status check above.
+                query: >-
+                  service.name:=turingtrap type:in(integrity, crash)
+                  | format "Needs a look" as kind
+                  | format if (type:=integrity _time:<2026-12-19T01:18:00Z) "Your test" as kind
+                  | fields _time, kind, _msg
+                  | sort by (_time desc)
+                columns:
+                  - {field: _time, title: When, format: time}
+                  - {field: kind, title: Kind, format: badge, highlight: [Needs a look]}
+                  - {field: _msg, title: Finding}
+                width: 12
+              - title: Connected now
+                type: stat
+                query: 'sum(turingtrap_active_sessions) or vector(0)'
+                width: 4
+              - title: Turned away by connection limits
+                type: stat
+                query: 'sum(increase(turingtrap_connections_rejected_total[$__range])) or vector(0)'
+                width: 4
+              - title: Records lost
+                type: stat
+                query: 'sum(increase(turingtrap_export_dropped_total[$__range])) or vector(0)'
+                warn: 1
+                width: 4
+              - title: Commands the AI had to answer
+                help: Commands the fake shell has no built-in answer for. An error means the AI was busy, off or too slow.
+                type: stat
+                source: logs
+                query: >-
+                  service.name:=turingtrap type:=command
+                  | stats count() if (response:=ai) ai, count() if (response:=ai_cached) cached, count() if (response:=fallback) errors
+                columns:
+                  - {field: ai, title: By the AI, format: short}
+                  - {field: cached, title: From its cache, format: short}
+                  - {field: errors, title: With an error, format: short}
+                width: 12
+              - title: Your test sessions
+                type: table
+                source: logs
+                empty: No tests during this time.
+                query: >-
+                  service.name:=turingtrap type:=session_end test:=true
+                  | format "Not sure" as kind
+                  | format if (verdict:=bot) "Bot" as kind
+                  | format if (verdict:=human) "Human" as kind
+                  | format if (verdict:=agent) "AI agent" as kind
+                  | fields _time, src_ip, kind, commands, duration_ms
+                  | sort by (_time desc)
+                columns:
+                  - {field: _time, title: Ended, format: time}
+                  - {field: src_ip, title: Address, link: "?ip={src_ip}"}
+                  - {field: kind, title: Verdict, format: badge}
+                  - {field: commands, title: Commands, format: short}
+                  - {field: duration_ms, title: Lasted, format: ms}
+                width: 12
 
+        detail:
+          variable: ip
+          label: Find an address
+          back: All visitors
+          panels:
+            - type: stat
+              title: Who they are
+              source: logs
+              width: 12
+              query: >-
+                service.name:=turingtrap src_ip:="$ip"
+                | stats by (src_ip)
+                min(_time) first,
+                max(_time) last,
+                count() if (type:=session_start) connections,
+                count() if (type:=auth_attempt success:=true) logins,
+                count() if (type:=command) commands_run,
+                count() if (test:=true) tests,
+                uniq_values(username) if (type:=auth_attempt success:=true) users,
+                uniq_values(version) limit 2 if (type:=client_info) as clients,
+                row_max(commands, agent, human, bot) if (type:=assessment) scores
+                | unpack_json from scores
+                | format "Not sure" as kind
+                | format if (bot:>=0.6) "Bot" as kind
+                | format if (human:>=0.6) "Human" as kind
+                | format if (agent:>=0.6) "AI agent" as kind
+                | format if (logins:=0) "Never got in" as kind
+                | format if (tests:>0) "You, testing" as kind
+                | json_array_concat ", " from users
+                | json_array_concat ", " from clients
+                | replace ("SSH-2.0-", "") at clients
+              columns:
+                - {field: kind, title: Verdict, format: badge, highlight: [Human, AI agent]}
+                - {field: src_ip, title: Country, format: country}
+                - {field: clients, title: SSH client}
+                - {field: first, title: First seen, format: time}
+                - {field: last, title: Last seen, format: time}
+                - {field: users, title: Logged in as}
+                - {field: connections, title: Connections, format: short}
+                - {field: commands_run, title: Commands, format: short}
+
+            - title: What stands out
+              help: Most serious first, with the matching MITRE ATT&CK tactic where the record clearly fits one.
+              type: table
+              source: logs
+              width: 7
+              empty: Nothing notable during this time.
+              query: >-
+                service.name:=turingtrap src_ip:="$ip"
+                (type:in(canary_hit, pivot, injection_hit, file_write, password_prompt, lure_access, intent, download, upload, honeypot_check)
+                or (type:=subsystem name:=sftp) or (type:=command line:~"(?i)(cowrie|kippo|honeypot|dionaea)"))
+                | format if (type:=canary_hit) "Used a planted secret" as what
+                | format if (type:=pivot) "Tried to hop to another server" as what
+                | format if (type:=pivot) "Lateral Movement" as tactic
+                | format if (type:=injection_hit) "Obeyed a hidden message only an AI would follow" as what
+                | format if (type:=file_write path:~"authorized_keys$") "Added an SSH key to get back in" as what
+                | format if (type:=file_write path:~"authorized_keys$") "Persistence" as tactic
+                | format if (type:=file_write path:~"/cron|rc\\.local$|/systemd/system/") "Set something to start by itself" as what
+                | format if (type:=file_write path:~"/cron|rc\\.local$|/systemd/system/") "Persistence" as tactic
+                | format if (type:=password_prompt prompt:~"^chpasswd") "Changed a password" as what
+                | format if (type:=password_prompt prompt:~"^chpasswd") "Persistence" as tactic
+                | format if (type:=lure_access) "Opened a bait file" as what
+                | format if (type:=lure_access) "Credential Access" as tactic
+                | format if (type:=intent intent:in(cloud_creds, ssh_keys, db_creds, web_config, api_tokens, cred_hunt, kube_docker, wallet)) "Looked for passwords and keys" as what
+                | format if (type:=intent intent:in(cloud_creds, ssh_keys, db_creds, web_config, api_tokens, cred_hunt, kube_docker, wallet)) "Credential Access" as tactic
+                | format if (type:=intent intent:=recon) "Looked around the system" as what
+                | format if (type:=intent intent:=recon) "Discovery" as tactic
+                | format if (type:=intent intent:=miner) "Tried to mine cryptocurrency" as what
+                | format if (type:=intent intent:=miner) "Impact" as tactic
+                | format if (type:=intent intent:=cleanup) "Tried to cover their tracks" as what
+                | format if (type:=intent intent:=cleanup) "Defense Evasion" as tactic
+                | format if (type:=intent intent:=dropper) "Tried to download and run a program" as what
+                | format if (type:=intent intent:=dropper) "Command and Control" as tactic
+                | format if (type:=download) "Fetched something from the internet" as what
+                | format if (type:=upload) "Tried to send a file" as what
+                | format if (type:=subsystem) "Opened a file transfer (SFTP)" as what
+                | format if (type:=honeypot_check) "Tested whether this is a honeypot" as what
+                | format if (type:=command) "Looked for honeypot software by name" as what
+                | filter what:*
+                | format "5" as rank
+                | format if (type:=intent intent:=recon) "6" as rank
+                | format if (type:=lure_access or (type:=intent intent:in(cloud_creds, ssh_keys, db_creds, web_config, api_tokens, cred_hunt, kube_docker, wallet))) "4" as rank
+                | format if (tactic:in(Persistence, Impact, "Defense Evasion", "Command and Control")) "3" as rank
+                | format if (type:=injection_hit) "2" as rank
+                | format if (type:in(canary_hit, pivot)) "1" as rank
+                | stats by (rank, what, tactic) count() times, max(_time) last
+                | sort by (rank, last desc)
+              columns:
+                - {field: what, title: What}
+                - {field: tactic, title: ATT&CK tactic}
+                - {field: times, title: Times, format: short}
+                - {field: last, title: Last seen, format: time}
+
+            - title: How they worked
+              help: "People pause unevenly, for seconds, and make typing corrections. Scripts hardly pause. AI agents often take longer, to think. These are hints, not proof. The pause includes time between sessions."
+              type: stat
+              source: logs
+              width: 5
+              query: >-
+                service.name:=turingtrap src_ip:="$ip" type:in(assessment, lure_dropped, lure_access, canary_hit)
+                | stats
+                row_max(commands, features) if (type:=assessment) best,
+                count_uniq(path) if (type:=lure_dropped) planted,
+                count_uniq(path) if (type:=lure_access) opened,
+                count() if (type:=canary_hit) canaries
+                | unpack_json from best
+                | unpack_json from features fields (think_ms_median, typed_lines, backspaces)
+                | replace_regexp ("^null$", "") at think_ms_median
+              columns:
+                - {field: think_ms_median, title: Typical pause, format: ms}
+                - {field: typed_lines, title: Typed by hand, format: short}
+                - {field: backspaces, title: Corrections, format: short}
+                - {field: planted, title: Bait planted, format: short}
+                - {field: opened, title: Bait opened, format: short}
+                - {field: canaries, title: Secrets used, format: short, warn: 1}
+
+            # As "What happened" above, about one visitor.
+            - title: What this visitor did
+              type: summary
+              width: 12
+              query: >-
+                service.name:=turingtrap src_ip:="$ip"
+                type:in(auth_attempt, command, download, upload, canary_hit, injection_hit, honeypot_check) -success:=false
+                | format if (type:=command) "" as _msg
+                | fields _time, type, username, password, typed, output, _msg
+              prompt: >-
+                The lines are everything one visitor did in a honeypot: a fake Ubuntu server that strangers log
+                in to. Nothing they did touched a real machine. Say what they did in order and what they were
+                probably after. Only where a line shows it, say that they looked for signs of a honeypot, set up
+                a way back in (an SSH key, a changed password) or tried to move files. Looking for signs doesn't
+                mean they found any. Always quote a personal message they typed. Don't say whether it was a
+                person, a script or an AI agent: the page shows that separately.
+
+            - title: Replay
+              help: Every session that got in, oldest first. Lines with "#" are the sensor's notes, not something they saw. "+5s" is the pause before a command, and "hints" are words the sensor matched in it.
+              type: terminal
+              width: 12
+              empty: No session got in during this time. For earlier visits, try a longer range.
+              query: >-
+                service.name:=turingtrap src_ip:="$ip"
+                (type:in(command, lure_dropped, lure_access, injection_served, injection_hit, canary_hit, honeypot_check, upload, download, pivot, pivot_origin, session_end)
+                or (type:=auth_attempt success:=true) or (type:=subsystem name:=sftp))
+                session:in(service.name:=turingtrap src_ip:="$ip" (type:in(command, pivot_origin) or (type:=auth_attempt success:=true)) | fields session)
+                | json_array_concat ", " from checks
+                | math duration_ms * 1000000 as took
+                | format if (type:=command) "<line>" as ran
+                | replace_regexp ("( · )?(lure planted: [^·]*[^· ]|injection probe shown)", "") at answer
+                | replace_regexp ("^built-in( · )?", "") at answer
+                | replace ("after: ", "hints: ") at answer
+                | replace ("lateral", "ssh") at answer
+                | replace ("cred_hunt", "credentials") at answer
+                | format if (type:=auth_attempt) "logged in as <username>" as _msg
+                | format if (type:=auth_attempt password:*) "logged in as <username> with password <password>" as _msg
+                | format if (type:=lure_dropped) "bait planted: <path>" as _msg
+                | format if (type:=lure_access) "read the bait: <path>" as _msg
+                | format if (type:=injection_served) "hidden message for AI agents shown" as _msg
+                | format if (type:=injection_hit) "obeyed the hidden message: an AI agent" as _msg
+                | format if (type:=canary_hit) "used a planted secret: <kind> (<channel>)" as _msg
+                | format if (type:=honeypot_check) "looked for signs of a honeypot: <checks>" as _msg
+                | format if (type:=upload) "tried to upload <path>, refused" as _msg
+                | format if (type:=download) "tried to download <url>" as _msg
+                | format if (type:=subsystem) "opened a file transfer (SFTP)" as _msg
+                | format if (type:=session_end) "left after <duration:took>" as _msg
+              terminal:
+                prompt: prompt
+                command: ran
+                output: output
+                note: answer
+                group: session
+                duration: duration_ms
+
+            - title: Logins they tried
+              help: '"Got in" means it worked at least once. The same login can be refused later, for instance after the visitor changes the password.'
+              type: table
+              source: logs
+              width: 12
+              empty: No logins from this address during this time.
+              query: >-
+                service.name:=turingtrap src_ip:="$ip" type:=auth_attempt -method:=none
+                | format if (method:=publickey) "(an SSH key)" as password
+                | stats by (username, password) count() tries, count() if (success:=true) worked, max(_time) last
+                | format "Refused" as result
+                | format if (worked:>0) "Got in" as result
+                | format "<worked> of <tries>" as rate
+                | sort by (last desc)
+              columns:
+                - {field: username, title: Username}
+                - {field: password, title: Password}
+                - {field: result, title: Result, format: badge, highlight: [Got in]}
+                - {field: rate, title: Tries that worked}
+                - {field: last, title: Last tried, format: time}
+
+          sections:
+            - title: Indicators and related addresses
+              help: Things to search other logs for. Nothing here is a link to somewhere else, on purpose.
+              collapsed: true
+              panels:
+                - title: Keys, URLs and file names
+                  type: table
+                  source: logs
+                  width: 12
+                  empty: None from this address during this time.
+                  query: >-
+                    service.name:=turingtrap src_ip:="$ip"
+                    (type:in(download, upload) or (type:=command line:~"(ssh-rsa|ssh-ed25519|ecdsa-sha2-[a-z0-9-]+) AAAA") or (type:=auth_attempt key_fingerprint:*))
+                    | extract_regexp '(?P<planted>(?:ssh-rsa|ssh-ed25519|ecdsa-sha2-[a-z0-9-]+) AAAA[A-Za-z0-9+/=]+)' from line
+                    | format if (type:=download) "URL" as sort_of
+                    | format if (type:=download) "<url>" as value
+                    | format if (type:=upload) "File name" as sort_of
+                    | format if (type:=upload) "<path>" as value
+                    | format if (type:=command) "Public key in a command" as sort_of
+                    | format if (type:=command) "<planted>" as value
+                    | format if (type:=auth_attempt) "Key used to log in" as sort_of
+                    | format if (type:=auth_attempt) "<key_fingerprint>" as value
+                    | filter value:*
+                    | stats by (sort_of, value) max(_time) last
+                    | sort by (last desc)
+                  columns:
+                    - {field: sort_of, title: Type}
+                    - {field: value, title: Value, copy: true}
+                    - {field: last, title: Last seen, format: time}
+                - title: This address's SSH client fingerprints
+                  help: A HASSH is a fingerprint of the SSH program, not of a person.
+                  type: table
+                  source: logs
+                  width: 6
+                  empty: No fingerprint during this time.
+                  query: >-
+                    service.name:=turingtrap type:=client_info src_ip:="$ip"
+                    | stats by (hassh, version) count() times | sort by (times desc)
+                  columns:
+                    - {field: hassh, title: HASSH, copy: true}
+                    - {field: version, title: Client}
+                    - {field: times, title: Times, format: short}
+                - title: Other addresses that share a fingerprint
+                  help: Perhaps the same tool, perhaps only the same popular program. Not proof of the same person.
+                  type: table
+                  source: logs
+                  width: 6
+                  empty: No other address shares one during this time.
+                  query: >-
+                    service.name:=turingtrap type:=client_info -src_ip:="$ip"
+                    hassh:in(service.name:=turingtrap type:=client_info src_ip:="$ip" | fields hassh)
+                    | stats by (src_ip) uniq_values(version) limit 2 as clients, max(_time) last
+                    | json_array_concat ", " from clients
+                    | sort by (last desc)
+                  columns:
+                    - {field: src_ip, title: Address, link: "?ip={src_ip}"}
+                    - {field: src_ip, title: Country, format: country}
+                    - {field: clients, title: Client}
+                    - {field: last, title: Last seen, format: time}
+            - title: Every record
+              help: The raw log, for anything the replay leaves out. Click a line for all its fields.
+              collapsed: true
+              panels:
+                - type: logs
+                  query: 'service.name:=turingtrap src_ip:="$ip"'
+                  empty: Nothing from this address during this time.
+                  width: 12
       upkeeper.yaml: |
         id: upkeeper
         title: upkeeper
