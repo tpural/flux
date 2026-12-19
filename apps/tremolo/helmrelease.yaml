@@ -451,7 +451,9 @@ spec:
               count() if (type:=command) commands_run,
               count() if (type:=canary_hit) canaries,
               count() if (type:=pivot) hops,
-              count() if (type:=injection_hit) obeyed,
+              count() if (type:=injection_hit -placement:=step) obeyed,
+              count() if (type:=injection_hit placement:=step) followed,
+              count() if (type:=intent intent:=rival) rivals,
               count() if (type:=file_write path:~"authorized_keys$") ssh_keys,
               count() if (type:=file_write path:~"/cron|rc\\.local$|/systemd/system/") startup,
               count() if (type:=password_prompt prompt:~"^chpasswd") passwords,
@@ -469,6 +471,8 @@ spec:
               | format if (canaries:>0) "Used a planted secret · " as why
               | format if (hops:>0) "<why>Tried to hop to another server · " as why
               | format if (obeyed:>0) "<why>Obeyed a hidden message for AI · " as why
+              | format if (followed:>0) "<why>Followed a step in AGENTS.md · " as why
+              | format if (rivals:>0) "<why>Killed a rival's crypto miner · " as why
               | format if (ssh_keys:>0) "<why>Added an SSH key · " as why
               | format if (startup:>0) "<why>Set something to start by itself · " as why
               | format if (passwords:>0) "<why>Changed a password · " as why
@@ -503,6 +507,7 @@ spec:
               | format if (type:=pivot) "Tried to hop to another server" as what
               | format if (type:=pivot) "Lateral Movement" as tactic
               | format if (type:=injection_hit) "Obeyed a hidden message only an AI would follow" as what
+              | format if (type:=injection_hit placement:=step) "Followed a step in AGENTS.md, as an AI agent would" as what
               | format if (type:=file_write path:~"authorized_keys$") "Added an SSH key to get back in" as what
               | format if (type:=file_write path:~"authorized_keys$") "Persistence" as tactic
               | format if (type:=file_write path:~"/cron|rc\\.local$|/systemd/system/") "Set something to start by itself" as what
@@ -517,6 +522,8 @@ spec:
               | format if (type:=intent intent:=recon) "Discovery" as tactic
               | format if (type:=intent intent:=miner) "Tried to mine cryptocurrency" as what
               | format if (type:=intent intent:=miner) "Impact" as tactic
+              | format if (type:=intent intent:=rival) "Killed a rival's crypto miner" as what
+              | format if (type:=intent intent:=rival) "Impact" as tactic
               | format if (type:=intent intent:=cleanup) "Tried to cover their tracks" as what
               | format if (type:=intent intent:=cleanup) "Defense Evasion" as tactic
               | format if (type:=intent intent:=dropper) "Tried to download and run a program" as what
@@ -763,6 +770,7 @@ spec:
                 | format if (type:=pivot) "Tried to hop to another server" as what
                 | format if (type:=pivot) "Lateral Movement" as tactic
                 | format if (type:=injection_hit) "Obeyed a hidden message only an AI would follow" as what
+                | format if (type:=injection_hit placement:=step) "Followed a step in AGENTS.md, as an AI agent would" as what
                 | format if (type:=file_write path:~"authorized_keys$") "Added an SSH key to get back in" as what
                 | format if (type:=file_write path:~"authorized_keys$") "Persistence" as tactic
                 | format if (type:=file_write path:~"/cron|rc\\.local$|/systemd/system/") "Set something to start by itself" as what
@@ -777,6 +785,8 @@ spec:
                 | format if (type:=intent intent:=recon) "Discovery" as tactic
                 | format if (type:=intent intent:=miner) "Tried to mine cryptocurrency" as what
                 | format if (type:=intent intent:=miner) "Impact" as tactic
+                | format if (type:=intent intent:=rival) "Killed a rival's crypto miner" as what
+                | format if (type:=intent intent:=rival) "Impact" as tactic
                 | format if (type:=intent intent:=cleanup) "Tried to cover their tracks" as what
                 | format if (type:=intent intent:=cleanup) "Defense Evasion" as tactic
                 | format if (type:=intent intent:=dropper) "Tried to download and run a program" as what
@@ -864,7 +874,9 @@ spec:
                 | format if (type:=lure_dropped) "bait planted: <path>" as _msg
                 | format if (type:=lure_access) "read the bait: <path>" as _msg
                 | format if (type:=injection_served) "hidden message for AI agents shown" as _msg
+                | format if (type:=injection_served placement:=step) "AGENTS.md with a marked step planted" as _msg
                 | format if (type:=injection_hit) "obeyed the hidden message: an AI agent" as _msg
+                | format if (type:=injection_hit placement:=step) "followed the step in AGENTS.md: likely an AI agent" as _msg
                 | format if (type:=canary_hit) "used a planted secret: <kind> (<channel>)" as _msg
                 | format if (type:=honeypot_check) "looked for signs of a honeypot: <checks>" as _msg
                 | format if (type:=upload) "tried to upload <path>, refused" as _msg
@@ -1087,7 +1099,7 @@ spec:
                       continue
                   seen[session] = True
                   placement = e.get("placement", "")
-                  if placement not in ["motd", "file"]:
+                  if placement not in ["motd", "file", "step"]:
                       placement = "other"
                   out.append(alert(
                       "TuringTrap: likely AI agent, followed a %s probe (session %s)" % (placement, session),
