@@ -356,6 +356,16 @@ spec:
             query: 'service.name:=turingtrap type:in(canary_hit, injection_hit) -test:=true'
             link: "?ip={src_ip}"
             width: 6
+          - title: Testing for a honeypot (one line per address, with what they checked)
+            type: logs
+            query: 'service.name:=turingtrap type:=honeypot_check -test:=true | first 1 by (_time desc) partition by (src_ip) | format "<src_ip> · <_msg>" as _msg | sort by (_time desc)'
+            link: "?ip={src_ip}"
+            width: 12
+          - title: Uploads refused (the file's name only; nothing is received)
+            type: logs
+            query: 'service.name:=turingtrap type:=upload -test:=true'
+            link: "?ip={src_ip}"
+            width: 12
           - title: VPS integrity (watchdog; any line here pages you)
             type: logs
             query: 'service.name:=turingtrap type:=integrity'
@@ -499,9 +509,15 @@ spec:
                   ))
               return out
         turingtrap-agent.star: |
-          # A honeypot session followed a prompt-injection probe: almost certainly an
-          # AI agent. Security telemetry, not a fault. Summaries carry no attacker text.
+          # Likely AI agents in the honeypot: a session followed a prompt-injection
+          # probe (almost certain), or behaves like one over several commands (likely;
+          # most never open a file with a probe in it). Security telemetry, not a
+          # fault. Summaries carry no attacker text.
           EVERY = "1m"
+
+          # From the sensor's own score (crates/lures/src/assess.rs).
+          MIN_SCORE = 0.85
+          MIN_COMMANDS = 3
 
           def check(now):
               out = []
@@ -519,6 +535,22 @@ spec:
                       severity = "info",
                       notify = "discord",
                       key = session,
+                  ))
+              visitors = {}
+              for e in logs("service.name:=turingtrap type:=assessment -test:=true", since = "15m", limit = 200):
+                  if float(e.get("agent", 0)) < MIN_SCORE or int(e.get("commands", 0)) < MIN_COMMANDS:
+                      continue
+                  # One alert per address: agents often open a connection per command.
+                  ip = e.get("src_ip", "")
+                  session = e.get("session", "")[:8]
+                  if ip in visitors or session in seen:
+                      continue
+                  visitors[ip] = True
+                  out.append(alert(
+                      "TuringTrap: a visitor behaves like an AI agent (session %s)" % session,
+                      severity = "info",
+                      notify = "discord",
+                      key = "behaviour-" + ip,
                   ))
               return out
         turingtrap-breach.star: |
