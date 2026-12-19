@@ -1,6 +1,8 @@
 name: upkeeper
 tremolo:
   url: http://tremolo.tremolo.svc
+  # Added to every log search: the honeypot's logs are written by attackers.
+  logFilter: "!service.name:=turingtrap !k8s.namespace.name:=turingtrap-link"
 model:
   # The gate in front of llama-swap: it wakes gpu01 and holds the request until the model is up.
   url: http://llama-swap.llama-swap.svc:8080/v1
@@ -10,6 +12,8 @@ model:
 gpu:
   deployment: llama-swap/llama-swap
   wakeDelay: 3m
+# Honeypot alerts are for people: their logs hold text written by attackers, some of it for AI agents.
+ignore: [turingtrap-canary, turingtrap-agent, turingtrap-breach, turingtrap-watch-silent, turingtrap-crash]
 patrol:
   every: 1h
   at: "07:30"
