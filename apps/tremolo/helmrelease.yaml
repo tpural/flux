@@ -278,11 +278,13 @@ spec:
 
         What a person does:
 
-        1. Cut the link home first: `kubectl -n turingtrap-link scale deploy/turingtrap-link --replicas=0`.
+        1. Check the link home is cut. The Discord bot does it when this alert fires, and says so. If not: the
+           button on the alert, `/link disconnect` in Discord, or
+           `kubectl -n turingtrap-link scale deploy/turingtrap-link --replicas=0`.
            The VPS then reaches nothing at home.
         2. Snapshot the droplet in DigitalOcean for later study, then power it off.
         3. Rebuild: `pulumi up --replace <droplet urn>`, new WireGuard keys (`npm run wg-keys --force`,
-           `flux-secrets.sh`), `deploy/push.sh`, then scale the link back to 1.
+           `flux-secrets.sh`), `deploy/push.sh`, then `/link reconnect`.
 
         ## turingtrap-crash
 

@@ -4,7 +4,7 @@ metadata:
   name: turingtrap-link
   namespace: turingtrap-link
 spec:
-  replicas: 1
+  # No replicas here: flux would undo /link disconnect in Discord within 10 minutes.
   strategy:
     type: Recreate
   selector:

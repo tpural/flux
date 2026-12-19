@@ -6,3 +6,9 @@ discord:
   channel: tapslab-ops
 upkeeper:
   url: http://upkeeper.upkeeper.svc:9090
+# /link disconnect and reconnect, and a button on these alerts.
+link:
+  namespace: turingtrap-link
+  deployment: turingtrap-link
+  rules: [turingtrap-breach, turingtrap-canary]
+  auto: [turingtrap-breach] # disconnects by itself when this fires

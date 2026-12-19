@@ -7,4 +7,5 @@ resources:
   - ghcr-secret.yaml
   - secret.yaml
   - networkpolicy.yaml
+  - discord-rbac.yaml
   - deployment.yaml

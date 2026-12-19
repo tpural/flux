@@ -1,0 +1,25 @@
+# Lets the Discord bot turn the link off and on (/link): this deployment's scale, nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: discord-link
+  namespace: turingtrap-link
+rules:
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    resourceNames: [turingtrap-link]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: discord-link
+  namespace: turingtrap-link
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: discord-link
+subjects:
+  - kind: ServiceAccount
+    name: tremolo-discord
+    namespace: tremolo-discord

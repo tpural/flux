@@ -1,3 +1,9 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tremolo-discord
+  namespace: tremolo-discord
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -13,13 +19,14 @@ spec:
     metadata:
       labels: {app: tremolo-discord}
     spec:
-      automountServiceAccountToken: false
+      # Its only right is to turn the honeypot's link off and on: apps/turingtrap-link/discord-rbac.yaml.
+      serviceAccountName: tremolo-discord
       securityContext:
         runAsNonRoot: true
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: tremolo-discord
-          image: ghcr.io/tpural/tremolo-discord:0.2.0
+          image: ghcr.io/tpural/tremolo-discord:0.3.0
           envFrom:
             - secretRef: {name: tremolo-discord}
           ports: [{name: http, containerPort: 8080}]
