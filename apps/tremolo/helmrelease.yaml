@@ -436,14 +436,12 @@ spec:
               an AI agent only if a line says so.
 
           - title: Visitors who got in
-            help: The ones most worth reading come first. The order follows what they did, as "Why" says; the verdict is the sensor's guess. Open an address to see everything.
+            help: Newest first, by when each address was last seen. "Why" says what they did; the verdict is the sensor's guess. Open an address to see everything.
             type: table
             source: logs
             width: 12
             empty: Nobody got in during this time. Try a longer range.
-            # Every reason is something recorded. Rank: 1 used a planted secret or
-            # hopped on, 2 obeyed a hidden AI message, 3 made a way back in, 4 a person
-            # or an AI agent, 5 tested for a honeypot or moved files, 6 the rest.
+            # Every reason is something recorded.
             query: >-
               service.name:=turingtrap
               -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)
@@ -468,12 +466,6 @@ spec:
               | format if (bot:>=0.6) "Bot" as kind
               | format if (human:>=0.6) "Human" as kind
               | format if (agent:>=0.6) "AI agent" as kind
-              | format "6" as rank
-              | format if (sends:>0 or fetches:>0 or tests:>0) "5" as rank
-              | format if (kind:in(Human, "AI agent")) "4" as rank
-              | format if (ssh_keys:>0 or startup:>0 or passwords:>0) "3" as rank
-              | format if (obeyed:>0) "2" as rank
-              | format if (canaries:>0 or hops:>0) "1" as rank
               | format if (canaries:>0) "Used a planted secret · " as why
               | format if (hops:>0) "<why>Tried to hop to another server · " as why
               | format if (obeyed:>0) "<why>Obeyed a hidden message for AI · " as why
@@ -487,14 +479,14 @@ spec:
               | format if (why:="" commands_run:=0) "Logged in and left" as why
               | format if (why:="") "Ran a few commands" as why
               | replace_regexp (" · $", "") at why
-              | sort by (rank, last desc)
+              | sort by (last desc)
             columns:
               - {field: src_ip, title: Address, link: "?ip={src_ip}"}
+              - {field: last, title: Last seen, format: time}
               - {field: kind, title: Verdict, format: badge, highlight: [Human, AI agent]}
               - {field: why, title: Why}
               - {field: src_ip, title: Country, format: country}
               - {field: commands_run, title: Commands, format: short}
-              - {field: last, title: Last seen, format: time}
 
           - title: What they did inside
             help: Most serious first, with the matching tactic from MITRE ATT&CK, the common list of attacker goals, where the record clearly fits one.
