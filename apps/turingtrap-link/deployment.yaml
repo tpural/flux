@@ -18,6 +18,9 @@ spec:
       serviceAccountName: turingtrap-link
       automountServiceAccountToken: false
       enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       affinity:
         nodeAffinity:
           # gpu01 sleeps; telemetry should keep flowing when it does.
@@ -39,7 +42,7 @@ spec:
                     app.kubernetes.io/name: tremolo
       containers:
         - name: link
-          image: ghcr.io/tpural/turingtrap-link:0.1.1
+          image: ghcr.io/tpural/turingtrap-link:0.1.1@sha256:054743603dc184e1777246d5c170e8089aa743cd274d60db0c16161b2c9fcac9
           envFrom:
             - secretRef:
                 name: turingtrap-link

@@ -14,6 +14,12 @@ spec:
       labels:
         app: llama-swap
     spec:
+      # It answers strangers' text (the honeypot's): no API token, and nothing it doesn't need.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       tolerations:
         - key: nvidia.com/gpu
           operator: Exists
@@ -21,6 +27,10 @@ spec:
       containers:
         - name: llama-swap
           image: ghcr.io/mostlygeek/llama-swap:v264-cuda-b11580
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           ports:
             - containerPort: 8080
               name: http
