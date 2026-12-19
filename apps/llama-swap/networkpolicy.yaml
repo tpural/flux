@@ -1,0 +1,46 @@
+# The honeypot's questions end up here (apps/turingtrap-link), so a bug in the gate or the model
+# server is a way in from the internet. These limit what each may connect to, so that a break-in
+# stops there. What may connect to them isn't limited.
+#
+# The gate: its backend, the API server (it scales llama-swap) and possum, which wakes gpu01.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: llama-swap-gate
+spec:
+  endpointSelector:
+    matchLabels:
+      app: llama-swap-gate
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - {port: "53", protocol: UDP}
+            - {port: "53", protocol: TCP}
+    - toEndpoints:
+        - matchLabels: {app: llama-swap}
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{port: "6443", protocol: TCP}]
+    - toEntities: [host, remote-node]
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+---
+# The model server: its models are on gpu01's disk, so nothing at all.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: llama-swap
+spec:
+  endpointSelector:
+    matchLabels:
+      app: llama-swap
+  egress:
+    - {}
+  enableDefaultDeny:
+    egress: true

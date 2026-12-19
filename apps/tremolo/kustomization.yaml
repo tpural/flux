@@ -9,3 +9,4 @@ resources:
   - cloudflare-secret.yaml
   - tunnel.yaml
   - tunnelbinding.yaml
+  - networkpolicy.yaml

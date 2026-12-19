@@ -1,0 +1,71 @@
+# tremolo's ingest takes logs from the honeypot (apps/turingtrap-link), so a bug in it is a way in
+# from the internet. These limit what each pod may connect to, so that a break-in stops there.
+# What may connect to them isn't limited. Cilium policies, because NetworkPolicy ipBlocks don't
+# match the cluster's own nodes (the API server, possum on the host network).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: tremolo
+  namespace: tremolo
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: tremolo
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - {port: "53", protocol: UDP}
+            - {port: "53", protocol: TCP}
+    # Its own stores.
+    - toEndpoints:
+        - matchLabels: {app.kubernetes.io/name: metrics}
+      toPorts:
+        - ports: [{port: "8428", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {app.kubernetes.io/name: logs}
+      toPorts:
+        - ports: [{port: "9428", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {app.kubernetes.io/name: vt-single}
+      toPorts:
+        - ports: [{port: "10428", protocol: TCP}]
+    # Nodes and pods, read-only (its ClusterRole).
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{port: "6443", protocol: TCP}]
+    # possum runs on the host network.
+    - toEntities: [host, remote-node]
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    # Where alerts go.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: tremolo-discord
+            app: tremolo-discord
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: home-assistant
+            app: home-assistant
+      toPorts:
+        - ports: [{port: "8123", protocol: TCP}]
+---
+# The stores answer tremolo and connect to nothing.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: tremolo-stores
+  namespace: tremolo
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [metrics, logs, vt-single]}
+  egress:
+    - {}
+  enableDefaultDeny:
+    egress: true
