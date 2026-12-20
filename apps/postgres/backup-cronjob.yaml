@@ -1,0 +1,136 @@
+# Nightly dump of every database, plus the roles, to the NAS
+# (/volume1/data/retain/postgres-postgres-backups).
+#
+# Each run makes one folder, named after its UTC start time, holding
+# globals.sql (roles and their password hashes) and one <database>.dump each.
+# A folder without a leading dot is complete: every dump in it was read back.
+#
+# To restore, start a pod in this namespace with the image below, running as
+# user 70, with the postgres-backups PVC mounted read-only at /backup and
+# PGHOST, PGUSER and PGPASSWORD set as below. Scale down the app first. Then:
+#   cd /backup/<folder>
+#   One database, replacing what is there now:
+#     pg_restore -d postgres --clean --if-exists --create --exit-on-error n8n.dump
+#   A new, empty server: roles first ("role postgres already exists" is fine;
+#   passwords become the ones from the backup), then each database:
+#     psql -d postgres -f globals.sql
+#     pg_restore -d postgres --create --exit-on-error n8n.dump
+#   (postgres.dump goes into the existing database: leave out --create.)
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  namespace: postgres
+spec:
+  # Clear of Dagster's jobs (04:20 and 04:50 Chicago) and of etcd-backup
+  # (03:17 UTC, which is 21:17 or 22:17 in Chicago).
+  schedule: "37 3 * * *"
+  timeZone: America/Chicago
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app: postgres-backup
+        spec:
+          # Never, so that a failed attempt's pod and its log stay around.
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          # Not the Pis. gpu01 is amd64 too, but its taint keeps this off it.
+          nodeSelector:
+            kubernetes.io/arch: amd64
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70 # postgres in the alpine image
+            runAsGroup: 70
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              # Keep the major version in step with deployment.yaml: pg_dump
+              # can't dump a server newer than itself.
+              image: postgres:17-alpine
+              command:
+                - bash
+                - -c
+                - |
+                  set -euo pipefail
+                  umask 077
+                  cd /backup
+
+                  name=$(date -u +%Y-%m-%d_%H%M%S)
+                  tmp=.incoming-$name
+                  trap 'rm -rf "/backup/$tmp"' EXIT
+                  # Left behind by a run that was killed more than a day ago.
+                  find . -maxdepth 1 -name '.incoming-*' -mmin +1440 -exec rm -rf {} +
+                  mkdir "$tmp"
+
+                  pg_dumpall --globals-only -f "$tmp/globals.sql"
+                  grep -q '^CREATE ROLE' "$tmp/globals.sql"
+                  grep -q 'database cluster dump complete' "$tmp/globals.sql"
+
+                  dbs=$(psql -d postgres -AtXc 'SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY 1')
+                  [ -n "$dbs" ] || { echo "no databases listed"; exit 1; }
+                  IFS=$'\n' # one name per line
+                  for db in $dbs; do
+                    f="$tmp/$db.dump"
+                    pg_dump -Fc -d "$db" -f "$f"
+                    size=$(stat -c %s "$f")
+                    [ "$size" -gt 500 ] || { echo "$db: dump too small: $size"; exit 1; }
+                    # Reads the list of contents, then unpacks all the data.
+                    pg_restore --list "$f" >/dev/null
+                    pg_restore -f /dev/null "$f"
+                    echo "$db: $size bytes"
+                  done
+
+                  mv "$tmp" "$name"
+                  echo "saved $name ($(du -sh "$name" | cut -f1))"
+
+                  # Only reached after a good backup, and goes by count, not
+                  # age, so failing backups never use up the good ones. Keeps
+                  # the newest of each of the last 14 days that have one, and
+                  # the newest of each of the last 7 months (this one and 6
+                  # before it).
+                  ls -1 | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$' | sort -r | awk '
+                    { day = substr($0, 1, 10); month = substr($0, 1, 7); keep = 0 }
+                    day != lastday { lastday = day; if (++days <= 14) keep = 1 }
+                    month != lastmonth { lastmonth = month; if (++months <= 7) keep = 1 }
+                    !keep' |
+                  while IFS= read -r old; do
+                    rm -rf "./$old"
+                    echo "pruned $old"
+                  done
+                  ls -1
+              env:
+                - name: PGHOST
+                  value: postgres.postgres.svc.cluster.local
+                - name: PGUSER
+                  value: postgres
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: postgres-credentials
+                      key: POSTGRES_PASSWORD
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 512Mi
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: backup
+              persistentVolumeClaim:
+                claimName: postgres-backups
