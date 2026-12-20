@@ -27,7 +27,7 @@ spec:
       chart: tremolo
       # The first release with summaries, status panels and detail pages; an older one refuses the
       # TuringTrap dashboard below and won't start.
-      version: "0.48.0"
+      version: "0.49.0"
       sourceRef:
         kind: HelmRepository
         name: tremolo
@@ -326,7 +326,7 @@ spec:
         # is left out, because it matches any "ssh ", even in "ls /root/.ssh ", and its
         # "persistence" intent too, because reading authorized_keys sets it off.
         #
-        # The groups of related attackers (type campaign and campaign_member) aren't
+        # The groups of related attackers (type campaign, campaign_member and campaign_link) aren't
         # the sensor's: a Dagster pipeline works them out (apps/dagster in the flux
         # repo) and writes them back here every few minutes. Only the newest batch
         # ("run") counts.
@@ -503,6 +503,17 @@ spec:
               - {field: why, title: Why}
               - {field: src_ip, title: Country, format: country}
               - {field: commands_run, title: Commands, format: short}
+
+          - title: Groups of related attackers
+            help: Each dot is an address, and a line joins two that share scripts, files or servers. Thicker is surer. A group's name says what it was after when first seen, not who it is.
+            type: graph
+            width: 12
+            empty: No groups yet, or nothing has updated them during this time.
+            query: >-
+              service.name:=turingtrap type:=campaign_link
+              run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields run)
+            link: "?ip={id}"
+            graph: {from: a, to: b, group: name, note: doing, label: why, weight: score, countries: true}
 
           - title: Attackers that look related
             help: Addresses that share scripts, files or servers, so probably the same tool and maybe the same people. It covers the last 90 days, whatever range is picked. Open an address to see the rest of its group.
