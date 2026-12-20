@@ -77,3 +77,27 @@ def test_an_issue_cannot_be_broken_out_of_and_keeps_what_others_wrote():
     mine = "before\n" + body + "\nmy own notes"
     new = r.merged(mine, gap(visits=9))
     assert new.startswith("before\n") and new.endswith("\nmy own notes") and "9 visits" in new and new.count(r.START) == 1
+
+
+def test_a_program_counts_as_unanswered_only_if_the_model_answered_it():
+    events = [{"type": "unknown_command", "name": "sw_vers", "line": "sw_vers"},
+              {"type": "unknown_command", "name": "lsblk", "line": "lsblk"},
+              {"type": "generated", "line": "lsblk", "source": "llm"},
+              cmd("sh -s", "", "0")]
+    assert [g["key"] for g in r.leads(events, {})] == ["command lsblk"]
+
+
+def test_a_pattern_that_matched_nothing_is_no_missing_file():
+    said = "ls: cannot access '/home/*/.local/share/x': No such file or directory\nls: cannot access '/dev/ttyGSM*': No such file or directory"
+    assert r.leads([cmd("ls -la /home/*/.local/share/x /dev/ttyGSM*", said, "2")], {}) == []
+
+
+def test_one_search_for_many_things_is_one_gap():
+    paths = ["/etc/smsd.conf", "/var/spool/sms/", "/usr/bin/qmuxd", "/dev/modem", "/var/log/smsd.log"]
+    said = "\n".join(f"ls: cannot access '{p}': No such file or directory" for p in paths)
+    found = r.leads([cmd("ls -la " + " ".join(paths), said, "2")], {})
+    assert len(found) == 1 and found[0]["title"].startswith("Visitors look for 5 things at once")
+    again = r.leads([cmd("ls -la " + " ".join(reversed(paths)), said, "2")], {})
+    assert again[0]["key"] == found[0]["key"]
+    two = r.leads([cmd("ls /etc/smsd.conf /dev/modem", "\n".join(said.split("\n")[0::3]), "2")], {})
+    assert sorted(g["key"] for g in two) == ["wanted /dev/modem", "wanted /etc/smsd.conf"]

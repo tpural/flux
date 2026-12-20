@@ -1,6 +1,6 @@
 # Dagster has no login and can start pods, so only the LAN gateway may reach it, not other pods.
 # Its pods may reach only each other, Postgres, tremolo's logs, the AI gateway and the Kubernetes API: a pipeline that
-# needs more (the internet) gets its own rule here.
+# needs more (the internet) gets its own rule here: GitHub's API is the only one.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -48,6 +48,36 @@ spec:
             app: gridtie
       toPorts:
         - ports: [{port: "8080", protocol: TCP}]
+    # GitHub's API, for the reviewer's issues (homelab/reviewer.py). Cilium here can't allow a
+    # name (no L7 proxy), so these are the "api" ranges GitHub publishes at api.github.com/meta,
+    # IPv4, as of 2026-12-20. If posting starts failing with timeouts, compare them with that list.
+    - toCIDR:
+        - 192.30.252.0/22
+        - 185.199.108.0/22
+        - 140.82.112.0/20
+        - 143.55.64.0/20
+        - 20.205.243.168/32
+        - 20.87.245.6/32
+        - 4.237.22.34/32
+        - 4.228.31.149/32
+        - 20.207.73.85/32
+        - 20.27.177.116/32
+        - 20.200.245.245/32
+        - 20.175.192.149/32
+        - 20.233.83.146/32
+        - 20.29.134.17/32
+        - 20.199.39.228/32
+        - 20.217.135.0/32
+        - 4.225.11.201/32
+        - 20.250.119.72/32
+        - 4.208.26.200/32
+        - 20.26.156.210/32
+        - 172.182.252.137/32
+        - 4.249.131.166/32
+        - 48.202.248.39/32
+        - 48.204.201.2/32
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
     - toEntities: [kube-apiserver]
       toPorts:
         - ports: [{port: "6443", protocol: TCP}]

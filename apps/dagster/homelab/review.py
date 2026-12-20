@@ -119,13 +119,13 @@ def hide(text: str, words: list[str]) -> str:
 
 def steps(events: list[dict]) -> list[dict]:
     """The commands in order, with what happened while each ran."""
-    words, out, around = secrets(events), [], []
+    words, out, around, made_up = secrets(events), [], [], set()
     for e in events:
         kind = e["type"]
         if kind == "command":
             out.append({"line": hide(e.get("line", ""), words), "output": hide(e.get("output", ""), words),
-                        "exit": e.get("exit_code", "?"), "at": int(float(e.get("t_ms") or 0)), "notes": around})
-            around = []
+                        "exit": e.get("exit_code", "?"), "at": int(float(e.get("t_ms") or 0)), "notes": around, "made_up": made_up})
+            around, made_up = [], set()
         elif kind == "download":
             around.append(f"asked to download {cut(e.get('url', ''), 200)}")
         elif kind == "upload":
@@ -133,6 +133,8 @@ def steps(events: list[dict]) -> list[dict]:
         elif kind == "unknown_command":
             around.append(f"no imitation of: {cut(e.get('name', ''), 60)}")
         elif kind == "generated":
+            # The model had to answer it: no imitation, though the program exists.
+            made_up.add((e.get("line") or "").split(" ", 1)[0])
             around.append(f"answered by: {e.get('source', '')} {e.get('reason', '')}".rstrip())
         elif kind == "honeypot_check":
             around.append(f"tested for a honeypot: {cut(e.get('checks', ''), 200)}")
@@ -198,22 +200,33 @@ def leads(events: list[dict], answers: dict[str, set[str]]) -> list[dict]:
                 "Our shell reported a syntax error, but a real bash accepts this script (checked with `bash -n`).")
         for note in s["notes"]:
             name = re.sub(r"[^\w.+-]", "", note.removeprefix("no imitation of: "))
-            if note.startswith("no imitation of: ") and "/" not in note and name and "not found" not in said:
+            # Every name the server lacks is logged too, but "command not found" is the right answer to those.
+            if note.startswith("no imitation of: ") and "/" not in note and name and name in s.get("made_up", ()):
                 add(f"command {name}", "environment", "medium", n, f"`{name}` has no imitation of its own",
                     f"`{name}` exists on this server but nothing in the code answers it, so the answer was made up or an error.")
         if FETCH.search(line) and not any(x.startswith("asked to download") for x in s["notes"]) and "Saving to" not in said \
                 and "already there" not in said and not SHELLS.search(said):
             add("download not recorded", "telemetry", "medium", n, "A download was not recorded",
                 "The command fetches a file, but no download was recorded.")
-        for missing in {m[0] or m[1] or m[2] for m in MISSING.findall(said)}:
+        wanted = []
+        for missing in sorted({m[0] or m[1] or m[2] for m in MISSING.findall(said)}):
             if ALWAYS.match(missing):
                 add(f"missing {cut(missing, 60)}", "environment", "high", n, f"`{cut(missing, 60)}` does not exist",
                     f"`{cut(missing, 60)}` does not exist here, but every real Linux server has it.")
                 continue
             if not missing.startswith("/") and missing not in PROGRAMS:
                 continue
-            add(f"wanted {cut(missing, 60)}", "environment", "low", n, f"Visitors look for `{cut(missing, 60)}`",
-                f"Several visitors looked for `{cut(missing, 60)}`, which this server does not have. Having it may keep them longer.")
+            wanted.append(missing)
+        if len(wanted) > 2:
+            # One search for many things is one wish, not many.
+            shown = ", ".join(f"`{cut(w, 60)}`" for w in wanted[:4]) + (f" and {len(wanted) - 4} more" if len(wanted) > 4 else "")
+            add(f"wanted {patterns.digest(' '.join(wanted))[:16]}", "environment", "low", n,
+                f"Visitors look for {len(wanted)} things at once, such as `{cut(wanted[0], 60)}`",
+                f"Several visitors searched for {shown}, which this server does not have, all in one command.")
+        else:
+            for missing in wanted:
+                add(f"wanted {cut(missing, 60)}", "environment", "low", n, f"Visitors look for `{cut(missing, 60)}`",
+                    f"Several visitors looked for `{cut(missing, 60)}`, which this server does not have. Having it may keep them longer.")
         others = answers.get(line, set()) - {same(said)}
         if others and len(line) > 5 and (m := re.match(r"[\w./-]+", line)) and patterns.shape(line) == line and m[0] in STEADY:
             add(f"command {m[0]}", "environment", "high", n, f"`{m[0]}` gives different answers",
@@ -221,7 +234,9 @@ def leads(events: list[dict], answers: dict[str, set[str]]) -> list[dict]:
     return list(out.values())
 
 
-MISSING = re.compile(r"line \d+: ([\w.+-]{2,40}): command not found|(?:cannot access|cannot open|cat:|stat:) '?(/[\w./-]{3,80})'?:? ?.{0,40}No such file|line \d+: (/[\w./-]{3,80}): No such file")
+# A path is whole: one cut short by a pattern (`/home/*/x`) matched nothing, which is no gap.
+MISSING = re.compile(r"line \d+: ([\w.+-]{2,40}): command not found|(?:cannot access|cannot open|cat:|stat:) '?(/[\w./-]{3,80})(?![*?\[{\w./-])'?:? ?.{0,40}No such file"
+                     r"|line \d+: (/[\w./-]{3,80})(?![*?\[{\w./-]): No such file")
 ALWAYS = re.compile(r"/proc/(?:self(?:/(?:stat|status|maps|cmdline|exe|cgroup|mounts|fd|environ|comm|ns|mountinfo))?|cpuinfo|meminfo|stat|uptime|version|loadavg|mounts|cmdline|net/(?:dev|tcp|route|arp))$"
                     r"|/etc/(?:passwd|group|hosts|hostname|os-release|resolv\.conf|fstab|shadow)$|/dev/(?:null|zero|urandom|tty|shm)$")
 # Looked for by this many addresses before it is worth an issue: one visitor's wish is not.

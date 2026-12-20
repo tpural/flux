@@ -25,7 +25,7 @@ REPO = os.environ.get("TURINGTRAP_REPO", "")
 NEW_A_DAY = 3
 # A session that stopped reporting without an end is over: none may last longer than 4 hours.
 LONGEST = timedelta(hours=5)
-KEEP = ("command", "auth_attempt", "password_prompt", "download", "upload", "unknown_command", "generated",
+KEEP = ("command", "pivot", "auth_attempt", "password_prompt", "download", "upload", "unknown_command", "generated",
         "honeypot_check", "forward_request", "session_end")
 RANK = {"high": 0, "medium": 1, "low": 2}
 
@@ -97,18 +97,23 @@ def proven_gaps(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
         events = history({v["session"]: v["at"] for v in todo})
         # The answers that may be compared: those since the last update.
         renewed = updates(begin)[-1]
-        cur.execute("SELECT DISTINCT c.line, e.data->>'output' FROM commands c JOIN events e USING (session) "
+        # Each fake server has its own answers, so only the same server's are compared.
+        cur.execute("SELECT DISTINCT v.persona, c.line, e.data->>'output' FROM commands c JOIN events e USING (session) JOIN visits v USING (session) "
                     "WHERE e.type = 'command' AND e.data->>'line' = c.line AND e.at > %s AND split_part(c.line, ' ', 1) = ANY(%s)",
                     (renewed, list(review.STEADY)))
-        answers = defaultdict(set)
-        for line, said in cur:
-            answers[line].add(review.same(said))
+        answers = defaultdict(lambda: defaultdict(set))
+        for persona, line, said in cur:
+            answers[persona][line].add(review.same(said))
+        cur.execute("SELECT session::text, persona FROM visits WHERE session::text = ANY(%s)", ([v["session"] for v in todo],))
+        servers = dict(cur.fetchall())
         found = 0
         for v in todo:
             mine = events.get(v["session"], [])
             if not mine:
                 continue
-            steady = answers if v["at"] > renewed else {}
+            # After a hop to another server, its answers are another server's.
+            hopped = any(e["type"] == "pivot" for e in mine)
+            steady = answers.get(servers.get(v["session"]), {}) if v["at"] > renewed and not hopped else {}
             for g in review.leads(mine, steady):
                 sighted(cur, add_gap(cur, g, mine, v["session"]), v)
                 found += 1

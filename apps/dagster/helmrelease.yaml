@@ -97,7 +97,7 @@ spec:
             pullPolicy: IfNotPresent
           dagsterApiGrpcArgs: ["--python-file", "/opt/homelab/definitions.py", "--working-directory", "/opt/homelab"]
           annotations:
-            homelab/code: "7"
+            homelab/code: "8"
           port: 3030
           # Runs get the same volume and settings.
           includeConfigInLaunchedRuns:
@@ -109,6 +109,7 @@ spec:
             # issues, which also needs TURINGTRAP_REPO, TURINGTRAP_GITHUB_TOKEN and a network rule.
             - {name: REVIEW_FROM, value: "2026-12-20T06:46:45+00:00"}
             - {name: TURINGTRAP_ISSUES, value: "off"}
+            - {name: TURINGTRAP_REPO, value: tpural/TuringTrap}
           envSecrets:
             - name: turingtrap-database
           volumes:
