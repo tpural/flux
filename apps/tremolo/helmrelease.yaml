@@ -27,7 +27,7 @@ spec:
       chart: tremolo
       # The first release with summaries, status panels and detail pages; an older one refuses the
       # TuringTrap dashboard below and won't start.
-      version: "0.49.0"
+      version: "0.50.0"
       sourceRef:
         kind: HelmRepository
         name: tremolo
@@ -338,7 +338,15 @@ spec:
         group: Security
         description: A fake Ubuntu server that lets strangers in and records what they do.
         range: 7d
-        variables: [ip]
+        variables:
+          - ip
+          # Most addresses only probe the server. One that got in counts with everything
+          # it did in the time range, so the panels agree with each other.
+          - name: visitors
+            title: Show
+            choices:
+              - {name: all, title: Everyone, query: "*"}
+              - {name: got-in, title: Only visitors who logged in, query: 'src_ip:in(service.name:=turingtrap type:=auth_attempt success:=true | fields src_ip)'}
 
         panels:
           - type: status
@@ -398,7 +406,7 @@ spec:
             width: 12
             query: >-
               service.name:=turingtrap type:in(session_start, auth_attempt, command, assessment, canary_hit)
-              -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)
+              -src_ip:in(service.name:=turingtrap test:=true | fields src_ip) $visitors
               | stats by (src_ip)
               count() if (type:=auth_attempt -method:=none) tries,
               count() if (type:=auth_attempt success:=true) logins,
@@ -600,7 +608,7 @@ spec:
             empty: Nobody tried to log in during this time.
             query: >-
               service.name:=turingtrap type:=auth_attempt method:=password
-              -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)
+              -src_ip:in(service.name:=turingtrap test:=true | fields src_ip) $visitors
               | stats by (username, password) count_uniq(src_ip) addresses, count() tries, count() if (success:=true) worked
               | format "Refused" as result
               | format if (worked:>0) "Got in" as result
@@ -613,9 +621,9 @@ spec:
               - {field: result, title: Result, format: badge, highlight: [Got in]}
 
           - title: Where they connect from
-            help: Everyone who connected, whether or not they got in. Pick a country to see its addresses.
+            help: Where each address is registered. Pick a country to see its addresses.
             type: countries
-            query: 'service.name:=turingtrap type:=session_start -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)'
+            query: 'service.name:=turingtrap type:=session_start -src_ip:in(service.name:=turingtrap test:=true | fields src_ip) $visitors'
             field: src_ip
             legend: connections
             link: "?ip={src_ip}"
@@ -627,7 +635,7 @@ spec:
             panels:
               - title: Connections
                 source: logs
-                query: 'service.name:=turingtrap type:=session_start -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)'
+                query: 'service.name:=turingtrap type:=session_start -src_ip:in(service.name:=turingtrap test:=true | fields src_ip) $visitors'
                 empty: No connections during this time.
                 width: 4
               - title: Logins that worked
@@ -652,7 +660,7 @@ spec:
                 width: 12
                 empty: None during this time.
                 query: >-
-                  service.name:=turingtrap -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)
+                  service.name:=turingtrap -src_ip:in(service.name:=turingtrap test:=true | fields src_ip) $visitors
                   (type:in(download, upload) or (type:=command line:~"(ssh-rsa|ssh-ed25519|ecdsa-sha2-[a-z0-9-]+) AAAA") or (type:=auth_attempt key_fingerprint:*))
                   | extract_regexp '(?P<planted>(?:ssh-rsa|ssh-ed25519|ecdsa-sha2-[a-z0-9-]+) AAAA[A-Za-z0-9+/=]+)' from line
                   | format if (type:=download) "URL" as sort_of
@@ -679,7 +687,7 @@ spec:
                 width: 12
                 empty: No fingerprint was shared during this time.
                 query: >-
-                  service.name:=turingtrap type:=client_info -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)
+                  service.name:=turingtrap type:=client_info -src_ip:in(service.name:=turingtrap test:=true | fields src_ip) $visitors
                   | stats by (hassh) count_uniq(src_ip) total, uniq_values(version) limit 3 as clients, uniq_values(src_ip) limit 5 as addresses, max(_time) last
                   | filter total:>1
                   | json_array_concat ", " from clients
