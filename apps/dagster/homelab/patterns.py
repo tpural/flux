@@ -206,28 +206,24 @@ def goals(commands: list[str], kinds) -> str:
     return " \u00b7 ".join(out) or "Looks around"
 
 
-# What a group is called: a word of its own, then an animal for what it was after when first seen.
-# Only habits, never who or where they are: shared tools don't tell.
-_ANIMALS = [
-    ("Tries to install its own programs", "Cuckoo"),
-    ("Tries to pass traffic through the server", "Mole"),
-    ("Mines cryptocurrency", "Badger"),
-    ("Tests whether the shell is real", "Fox"),
-    ("Looks for graphics cards", "Magpie"),
-    ("", "Raccoon"),
+# What a group is called: what it was after when first seen. Only habits, never who or where they
+# are: shared tools don't tell.
+_KINDS = [
+    ("Tries to install its own programs", "Installer"),
+    ("Tries to pass traffic through the server", "Tunneler"),
+    ("Mines cryptocurrency", "Miner"),
+    ("Tests whether the shell is real", "Shell Tester"),
+    ("Looks for graphics cards", "GPU Hunter"),
+    ("", "Scout"),
 ]
-_WORDS = ("Amber Brass Copper Crimson Dusty Ember Frosty Golden Hollow Indigo Ivory Jade Lunar Marble Midnight Misty "
-          "Neon Onyx Pepper Quiet Ragged Rusty Saffron Scarlet Silver Smoky Solar Static Stormy Tidal Velvet Violet").split()
 
 
-def codename(number: int, doing: str, taken) -> str:
-    """A name like "Copper Fox", never one that's taken. The same group always gets the same one."""
-    animal = next(a for goal, a in _ANIMALS if goal in doing)
-    for turn in range(len(_WORDS)):
-        name = f"{_WORDS[(number * 7 + turn) % len(_WORDS)]} {animal}"
-        if name not in taken:
-            return name
-    return f"{animal} {number}"
+def group_name(doing: str, taken) -> str:
+    """A name like "GPU Hunter", with a number when there's already one."""
+    kind = next(k for goal, k in _KINDS if goal in doing)
+    if kind not in taken and f"{kind} 1" not in taken:
+        return kind
+    return next(name for n in range(2, len(taken) + 3) if (name := f"{kind} {n}") not in taken)
 
 
 def groups(links: list[tuple[str, str]]) -> list[set[str]]:

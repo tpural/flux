@@ -288,7 +288,7 @@ def records(cur) -> list[dict]:
         doing = patterns.goals([line for (line,) in cur], everything)
         title = name
         if not title:
-            title = patterns.codename(c, doing, taken)
+            title = patterns.group_name(doing, taken)
             taken.add(title)
             cur.execute("UPDATE campaigns SET name = %s WHERE id = %s", (title, c))
         cur.execute("SELECT host(src_ip), count(*), max(started_at), sum(commands) FROM visits WHERE host(src_ip) = ANY(%s) "
