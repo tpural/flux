@@ -97,7 +97,7 @@ spec:
             pullPolicy: IfNotPresent
           dagsterApiGrpcArgs: ["--python-file", "/opt/homelab/definitions.py", "--working-directory", "/opt/homelab"]
           annotations:
-            homelab/code: "6"
+            homelab/code: "7"
           port: 3030
           # Runs get the same volume and settings.
           includeConfigInLaunchedRuns:

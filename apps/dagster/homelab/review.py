@@ -210,6 +210,8 @@ def leads(events: list[dict], answers: dict[str, set[str]]) -> list[dict]:
                 add(f"missing {cut(missing, 60)}", "environment", "high", n, f"`{cut(missing, 60)}` does not exist",
                     f"`{cut(missing, 60)}` does not exist here, but every real Linux server has it.")
                 continue
+            if not missing.startswith("/") and missing not in PROGRAMS:
+                continue
             add(f"wanted {cut(missing, 60)}", "environment", "low", n, f"Visitors look for `{cut(missing, 60)}`",
                 f"Several visitors looked for `{cut(missing, 60)}`, which this server does not have. Having it may keep them longer.")
         others = answers.get(line, set()) - {same(said)}
@@ -224,6 +226,18 @@ ALWAYS = re.compile(r"/proc/(?:self(?:/(?:stat|status|maps|cmdline|exe|cgroup|mo
                     r"|/etc/(?:passwd|group|hosts|hostname|os-release|resolv\.conf|fstab|shadow)$|/dev/(?:null|zero|urandom|tty|shm)$")
 # Looked for by this many addresses before it is worth an issue: one visitor's wish is not.
 WANTED_BY = 3
+# Programs that exist. Visitors also run made-up names to see whether anything answers, where "command
+# not found" is right; a name that is not here is left to the daily review.
+PROGRAMS = set("""
+7z adb ansible apk apt-file aria2c ash at atop aws az bc btop bunzip2 bzip2 cc certbot chattr chkconfig clang clinfo cmake
+composer conntrack consul crictl crond csh ctr dig dnf docker docker-compose ethtool expect fail2ban-client ffmpeg firewall-cmd
+fish ftp g++ gcc gcloud gdb gh git go gpg htop hwinfo ifconfig iftop inxi iotop ipset iptables iwconfig java javac jq k3s
+ksh kubectl locate lscpu lshw lsof lspci lsusb ltrace lxc make masscan mongo mongosh msfconsole mysql mysqldump nc ncat
+neofetch netstat nethogs nload nmap node npm nslookup nvidia-smi nvtop openssl p7zip pct perl php pip pip3 pm2 podman psql
+python python2 python3 qm redis-cli rmmod rocm-smi route rpm rsync ruby sar screen sensors service snap socat sqlite3 sshpass
+strace sysbench tcc tcpdump telnet terraform tftp tmux traceroute ufw unrar unzip update-rc.d vault virsh wg whois wp yum zip
+zmap zsh zstd
+""".split())
 # What these print does not change from day to day.
 STEADY = {"lspci", "lscpu", "uname", "nproc", "lsb_release", "dmidecode", "arch", "hostnamectl", "lsblk"}
 
