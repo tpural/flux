@@ -1283,9 +1283,6 @@ spec:
         retentionPeriod: 30d
         # Safety net against a log flood filling the volume before 30 days.
         retentionDiskSpaceUsage: 15
-        # Temporary, to delete malware fragments a TuringTrap visitor pushed into its logs.
-        extraArgs:
-          delete.enable: "true"
         nodeSelector:
           kubernetes.io/arch: amd64
     traces:
