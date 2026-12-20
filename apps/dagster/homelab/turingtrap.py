@@ -261,15 +261,19 @@ SHOWN = {"relay": "Relay", "download_host": "Server", "upload": "Files"}
 
 
 def records(cur) -> list[dict]:
-    """The active campaigns as log records: one each, and one for each member."""
-    cur.execute("SELECT id, name, addresses, members, visits, first_seen, last_seen FROM campaign_summary WHERE active")
+    """The active campaigns as log records: one each, one for each member and one for each link
+    between two. Names the campaigns that have no name yet. To rename one, change campaigns.name."""
+    cur.execute("SELECT name FROM campaigns WHERE name IS NOT NULL")
+    taken = {name for (name,) in cur}
+    cur.execute("SELECT id, name, addresses, members, visits, first_seen, last_seen FROM campaign_summary "
+                "WHERE active ORDER BY id")
     out = []
     for c, name, size, members, n_visits, first, last in cur.fetchall():
-        title = name or f"Group {c}"
         cur.execute("SELECT host(a), host(b), score, reasons FROM links WHERE host(a) = ANY(%s) AND host(b) = ANY(%s)",
                     (members, members))
+        pairs = cur.fetchall()
         kinds, best = defaultdict(set), defaultdict(float)
-        for a, b, sure, reasons in cur:
+        for a, b, sure, reasons in pairs:
             for ip in (a, b):
                 kinds[ip] |= set(reasons)
                 best[ip] = max(best[ip], sure)
@@ -282,6 +286,11 @@ def records(cur) -> list[dict]:
         cur.execute("SELECT DISTINCT c.line FROM commands c JOIN visits v USING (session) WHERE host(v.src_ip) = ANY(%s) LIMIT 2000",
                     (members,))
         doing = patterns.goals([line for (line,) in cur], everything)
+        title = name
+        if not title:
+            title = patterns.codename(c, doing, taken)
+            taken.add(title)
+            cur.execute("UPDATE campaigns SET name = %s WHERE id = %s", (title, c))
         cur.execute("SELECT host(src_ip), count(*), max(started_at), sum(commands) FROM visits WHERE host(src_ip) = ANY(%s) "
                     "GROUP BY src_ip ORDER BY 3 DESC", (members,))
         people = cur.fetchall()
@@ -296,13 +305,15 @@ def records(cur) -> list[dict]:
         out += [{**common, "type": "campaign_member", "_msg": f"{ip} is in {title}", "address": ip,
                  "why": patterns.why(kinds[ip]), "visits": n, "commands": ran, "last": seen.isoformat()}
                 for ip, n, seen, ran in people]
+        out += [{**common, "type": "campaign_link", "_msg": f"{a} and {b} are linked", "a": a, "b": b,
+                 "why": patterns.why(reasons), "score": round(sure, 2)} for a, b, sure, reasons in pairs]
     return out
 
 
 @dg.asset(group_name="turingtrap", deps=[campaigns],
           description="The campaigns as log records, for the TuringTrap page in tremolo.")
 def campaign_records(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
-    with database() as conn, conn.cursor() as cur:
+    with writing() as conn, conn, conn.cursor() as cur:
         rows = records(cur)
     # The honeypot's own service name, because upkeeper (the AI agent) is kept out of that: this is
     # attackers' text too. `address`, not `src_ip`, so nobody looks like they were just here.

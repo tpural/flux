@@ -58,5 +58,14 @@ def test_words():
     assert p.goals(["uname -a"], {}) == "Looks around"
 
 
+def test_codenames():
+    assert p.codename(1, "Looks for graphics cards \u00b7 Tests whether the shell is real", set()) == "Golden Fox"
+    assert p.codename(1, "Looks around", {"Golden Raccoon"}) == "Hollow Raccoon"
+    taken = set()
+    for n in range(40):
+        taken.add(p.codename(n, "Looks for graphics cards", taken))
+    assert len(taken) == 40 and "Magpie 39" in taken
+
+
 def test_groups_join_through_others():
     assert p.groups([("a", "b"), ("c", "d"), ("b", "e")]) == [{"a", "b", "e"}, {"c", "d"}]
