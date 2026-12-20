@@ -97,7 +97,7 @@ spec:
             pullPolicy: IfNotPresent
           dagsterApiGrpcArgs: ["--python-file", "/opt/homelab/definitions.py", "--working-directory", "/opt/homelab"]
           annotations:
-            homelab/code: "4"
+            homelab/code: "6"
           port: 3030
           # Runs get the same volume and settings.
           includeConfigInLaunchedRuns:
@@ -105,6 +105,10 @@ spec:
           env:
             # How often to look for new honeypot events.
             - {name: TURINGTRAP_SYNC_MINUTES, value: "10"}
+            # The reviewer looks at visits since this update of the honeypot. "on" lets it open GitHub
+            # issues, which also needs TURINGTRAP_REPO, TURINGTRAP_GITHUB_TOKEN and a network rule.
+            - {name: REVIEW_FROM, value: "2026-12-20T06:46:45+00:00"}
+            - {name: TURINGTRAP_ISSUES, value: "off"}
           envSecrets:
             - name: turingtrap-database
           volumes:

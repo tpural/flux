@@ -17,6 +17,8 @@ configMapGenerator:
   - homelab/definitions.py
   - homelab/turingtrap.py
   - homelab/patterns.py
+  - homelab/review.py
+  - homelab/reviewer.py
   - homelab/schema.sql
 generatorOptions:
   disableNameSuffixHash: true

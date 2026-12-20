@@ -1,5 +1,5 @@
 # Dagster has no login and can start pods, so only the LAN gateway may reach it, not other pods.
-# Its pods may reach only each other, Postgres, tremolo's logs and the Kubernetes API: a pipeline that
+# Its pods may reach only each other, Postgres, tremolo's logs, the AI gateway and the Kubernetes API: a pipeline that
 # needs more (the internet) gets its own rule here.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -41,6 +41,13 @@ spec:
             app.kubernetes.io/name: logs
       toPorts:
         - ports: [{port: "9428", protocol: TCP}]
+    # The AI gateway, for the honeypot's daily review (homelab/reviewer.py).
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: gridtie
+            app: gridtie
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
     - toEntities: [kube-apiserver]
       toPorts:
         - ports: [{port: "6443", protocol: TCP}]

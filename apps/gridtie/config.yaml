@@ -12,6 +12,10 @@ providers:
     apiKeyEnv: OPENROUTER_API_KEY
     headers:
       X-Title: tapslab
+  # The same without a name for who is asking.
+  openrouter-unnamed:
+    baseURL: https://openrouter.ai/api/v1
+    apiKeyEnv: OPENROUTER_API_KEY
 models:
   qwen3-coder-next:
     name: Qwen3-Coder-Next (coding)
@@ -25,3 +29,8 @@ models:
     routes:
       - {provider: local, model: qwen3-next-80b, maxContext: 65536}
       - {provider: openrouter, model: qwen/qwen3-next-80b-a3b-instruct}
+  # Dagster's daily look at the honeypot (apps/dagster/homelab/reviewer.py). Paid: about $0.30 a day.
+  turingtrap-review:
+    name: GPT-6.2 Sol (honeypot review)
+    routes:
+      - {provider: openrouter-unnamed, model: openai/gpt-6.2-sol}

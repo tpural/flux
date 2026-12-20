@@ -98,3 +98,43 @@ SELECT m.campaign_id, s.kind, s.value, count(DISTINCT m.src_ip) AS addresses,
 FROM campaign_members m JOIN visits v ON v.src_ip = m.src_ip
 JOIN sightings x ON x.session = v.session JOIN signals s ON s.id = x.signal_id
 GROUP BY m.campaign_id, s.id HAVING count(DISTINCT m.src_ip) > 1;
+
+-- The reviewer (reviewer.py): gaps in the honeypot, each at most one GitHub issue.
+CREATE TABLE IF NOT EXISTS gaps (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    key        text UNIQUE,             -- what code proves it by; null when the AI noticed it
+    kind       text NOT NULL,
+    serious    text NOT NULL,
+    title      text NOT NULL,
+    fact       text NOT NULL,
+    why        text NOT NULL DEFAULT '',
+    change     text NOT NULL DEFAULT '',
+    test       text NOT NULL DEFAULT '',
+    line       text NOT NULL,           -- the evidence: one command and its output
+    output     text NOT NULL,
+    session    uuid NOT NULL,
+    command    int NOT NULL,
+    status     text NOT NULL DEFAULT 'open',    -- open, fixed, not planned
+    closed_at  timestamptz,
+    issue      int,
+    posted     text,                    -- hash of what the issue says now
+    posted_at  timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS gap_sightings (
+    gap_id  bigint NOT NULL REFERENCES gaps ON DELETE CASCADE,
+    session uuid NOT NULL,
+    src_ip  inet NOT NULL,
+    at      timestamptz NOT NULL,
+    note    text,                       -- what this visit added, for a comment
+    noted   boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (gap_id, session)
+);
+CREATE TABLE IF NOT EXISTS reviews (
+    session   uuid PRIMARY KEY,
+    commands  int NOT NULL,             -- how many had run when it was checked
+    ended     boolean NOT NULL,
+    same      text NOT NULL,            -- equal for visits that went alike
+    daily     boolean NOT NULL DEFAULT false,   -- the AI has seen it
+    at        timestamptz NOT NULL DEFAULT now()
+);

@@ -2,6 +2,7 @@
 
 import dagster as dg
 
+import reviewer
 import turingtrap
 
-defs = dg.Definitions.merge(turingtrap.defs)
+defs = dg.Definitions.merge(turingtrap.defs, reviewer.defs)
