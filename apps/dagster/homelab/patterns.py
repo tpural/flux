@@ -170,6 +170,42 @@ def score(shared: dict[str, int], overlap: float, in_common: int) -> tuple[float
     return round(1 - doubt, 3), reasons
 
 
+WHY = {
+    "script": "Same script",
+    "command": "Same commands",
+    "upload": "Same files",
+    "download": "Same download",
+    "download_host": "Same download server",
+    "relay": "Same relay target",
+    "ssh_key": "Same SSH key",
+    "set_password": "Set the same password",
+    "network": "Same network",
+    "login": "Same rare logins",
+}
+
+
+def why(kinds) -> str:
+    """In words, strongest first. The client program alone says too little to mention."""
+    return " \u00b7 ".join(text for kind, text in WHY.items() if kind in kinds)
+
+
+_GOALS = [
+    ("Looks for graphics cards", re.compile(r"nvidia|lspci.*(vga|3d)", re.I)),
+    ("Tests whether the shell is real", re.compile(r"check_[0-9a-f]{16,}|_small_\w+")),
+    ("Mines cryptocurrency", re.compile(r"xmrig|stratum\+|minerd|\.moneroocean", re.I)),
+]
+
+
+def goals(commands: list[str], kinds) -> str:
+    """What a group's visits seem to be for."""
+    out = [goal for goal, pattern in _GOALS if any(pattern.search(c) for c in commands)]
+    if {"upload", "download"} & set(kinds):
+        out.append("Tries to install its own programs")
+    if "relay" in kinds:
+        out.append("Tries to pass traffic through the server")
+    return " \u00b7 ".join(out) or "Looks around"
+
+
 def groups(links: list[tuple[str, str]]) -> list[set[str]]:
     """Addresses connected by links, directly or through others."""
     parent: dict[str, str] = {}

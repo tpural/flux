@@ -326,6 +326,11 @@ spec:
         # is left out, because it matches any "ssh ", even in "ls /root/.ssh ", and its
         # "persistence" intent too, because reading authorized_keys sets it off.
         #
+        # The groups of related attackers (type campaign and campaign_member) aren't
+        # the sensor's: a Dagster pipeline works them out (apps/dagster in the flux
+        # repo) and writes them back here every few minutes. Only the newest batch
+        # ("run") counts.
+        #
         # Commands, usernames, passwords, paths and URLs are whatever attackers typed.
         # tremolo only ever shows them as text.
         id: turingtrap
@@ -372,6 +377,13 @@ spec:
                 level: warn
                 problem: "The sensor crashed and restarted ({value} reports). Someone may have found input that kills it: look at the last commands before it."
                 link: "#sensor"
+              - title: The groups of attackers are out of date
+                ok: attacker groups up to date
+                source: logs
+                query: 'service.name:=turingtrap type:=campaign_sync _time:3h | limit 1'
+                below: 1
+                level: warn
+                problem: "Nothing has updated the groups of related attackers for 3 hours. Look for failed turingtrap_sync runs at dagster.lan.tapslab.com."
               - title: Records were lost
                 ok: no records lost
                 query: 'sum(increase(turingtrap_export_dropped_total[$__range])) or vector(0)'
@@ -491,6 +503,27 @@ spec:
               - {field: why, title: Why}
               - {field: src_ip, title: Country, format: country}
               - {field: commands_run, title: Commands, format: short}
+
+          - title: Attackers that look related
+            help: Addresses that share scripts, files or servers, so probably the same tool and maybe the same people. It covers the last 90 days, whatever range is picked. Open an address to see the rest of its group.
+            type: table
+            source: logs
+            width: 12
+            empty: No groups yet, or nothing has updated them during this time.
+            query: >-
+              service.name:=turingtrap type:=campaign
+              run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields run)
+              | sort by (last desc)
+            columns:
+              - {field: name, title: Group}
+              - {field: addresses, title: Addresses, format: short}
+              - {field: doing, title: What they're after}
+              - {field: why, title: What links them}
+              - {field: strength, title: Related, format: badge, highlight: [Likely]}
+              - {field: evidence, title: Shared servers and files}
+              - {field: newest, title: Newest address, link: "?ip={newest}"}
+              - {field: others, title: Others}
+              - {field: last, title: Last seen, format: time}
 
           - title: What they did inside
             help: Most serious first, with the matching tactic from MITRE ATT&CK, the common list of attacker goals, where the record clearly fits one.
@@ -755,6 +788,27 @@ spec:
                 - {field: users, title: Logged in as}
                 - {field: connections, title: Connections, format: short}
                 - {field: commands_run, title: Commands, format: short}
+
+            - title: Related addresses
+              help: Others that share scripts, files or servers with this one. Probably the same tool, not proof of the same person.
+              type: table
+              source: logs
+              width: 12
+              empty: Nothing links this address to another.
+              query: >-
+                service.name:=turingtrap type:=campaign_member -address:="$ip"
+                run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields run)
+                campaign:in(service.name:=turingtrap type:=campaign_member address:="$ip"
+                run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields run) | fields campaign)
+                | sort by (last desc)
+              columns:
+                - {field: address, title: Address, link: "?ip={address}"}
+                - {field: address, title: Country, format: country}
+                - {field: name, title: Group}
+                - {field: why, title: What links it to the group}
+                - {field: visits, title: Visits, format: short}
+                - {field: commands, title: Commands, format: short}
+                - {field: last, title: Last seen, format: time}
 
             - title: What stands out
               help: Most serious first, with the matching MITRE ATT&CK tactic where the record clearly fits one.

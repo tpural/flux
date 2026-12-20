@@ -52,5 +52,11 @@ def test_weak_signals_never_link_alone():
     assert p.score({"command": 1, "network": 1}, 0, 1)[0] < p.LINK_AT
 
 
+def test_words():
+    assert p.why({"network": 1, "script": 2, "client": 1}) == "Same script \u00b7 Same network"
+    assert p.goals(["nvidia-smi -q"], {"relay"}) == "Looks for graphics cards \u00b7 Tries to pass traffic through the server"
+    assert p.goals(["uname -a"], {}) == "Looks around"
+
+
 def test_groups_join_through_others():
     assert p.groups([("a", "b"), ("c", "d"), ("b", "e")]) == [{"a", "b", "e"}, {"c", "d"}]

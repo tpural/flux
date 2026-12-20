@@ -1,7 +1,7 @@
 """TuringTrap's attackers: copy new honeypot events out of tremolo's logs, and group the addresses
 that look like the same tooling.
 
-    events -> visits (and their signals) -> campaigns
+    events -> visits (and their signals) -> campaigns -> campaign_records (for tremolo's page)
 """
 
 import itertools
@@ -256,6 +256,67 @@ def campaigns(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
                                           "addresses": sum(map(len, found))})
 
 
+# Evidence worth showing as it is: short, and something to search other logs for.
+SHOWN = {"relay": "Relay", "download_host": "Server", "upload": "Files"}
+
+
+def records(cur) -> list[dict]:
+    """The active campaigns as log records: one each, and one for each member."""
+    cur.execute("SELECT id, name, addresses, members, visits, first_seen, last_seen FROM campaign_summary WHERE active")
+    out = []
+    for c, name, size, members, n_visits, first, last in cur.fetchall():
+        title = name or f"Group {c}"
+        cur.execute("SELECT host(a), host(b), score, reasons FROM links WHERE host(a) = ANY(%s) AND host(b) = ANY(%s)",
+                    (members, members))
+        kinds, best = defaultdict(set), defaultdict(float)
+        for a, b, sure, reasons in cur:
+            for ip in (a, b):
+                kinds[ip] |= set(reasons)
+                best[ip] = max(best[ip], sure)
+        everything = set().union(*kinds.values())
+        cur.execute("SELECT kind, value FROM campaign_signals WHERE campaign_id = %s AND kind = ANY(%s) "
+                    "ORDER BY addresses DESC, value", (c, list(SHOWN)))
+        shown = defaultdict(list)
+        for kind, value in cur:
+            shown[kind].append(value[:60])
+        cur.execute("SELECT DISTINCT c.line FROM commands c JOIN visits v USING (session) WHERE host(v.src_ip) = ANY(%s) LIMIT 2000",
+                    (members,))
+        doing = patterns.goals([line for (line,) in cur], everything)
+        cur.execute("SELECT host(src_ip), count(*), max(started_at), sum(commands) FROM visits WHERE host(src_ip) = ANY(%s) "
+                    "GROUP BY src_ip ORDER BY 3 DESC", (members,))
+        people = cur.fetchall()
+        # A group is as sure as its weakest member.
+        sure = min(best.values())
+        common = {"campaign": c, "name": title, "doing": doing}
+        out.append({**common, "type": "campaign", "_msg": f"{title}: {size} related addresses", "addresses": size,
+                    "strength": "Likely" if sure >= 0.85 else "Possible", "why": patterns.why(everything),
+                    "evidence": " \u00b7 ".join(f"{SHOWN[k]}: {', '.join(v[:4])}" for k, v in shown.items()),
+                    "newest": people[0][0], "others": ", ".join(ip for ip, *_ in people[1:6]) + (", \u2026" if size > 6 else ""),
+                    "visits": n_visits, "first": first.isoformat(), "last": last.isoformat()})
+        out += [{**common, "type": "campaign_member", "_msg": f"{ip} is in {title}", "address": ip,
+                 "why": patterns.why(kinds[ip]), "visits": n, "commands": ran, "last": seen.isoformat()}
+                for ip, n, seen, ran in people]
+    return out
+
+
+@dg.asset(group_name="turingtrap", deps=[campaigns],
+          description="The campaigns as log records, for the TuringTrap page in tremolo.")
+def campaign_records(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+    with database() as conn, conn.cursor() as cur:
+        rows = records(cur)
+    # The honeypot's own service name, because upkeeper (the AI agent) is kept out of that: this is
+    # attackers' text too. `address`, not `src_ip`, so nobody looks like they were just here.
+    now = datetime.now(timezone.utc).isoformat()
+    common = {"_time": now, "run": context.run_id, "service.name": "turingtrap", "source": "dagster"}
+    # A heartbeat too, so the page can tell "no groups" from "not running".
+    rows.append({"type": "campaign_sync", "_msg": f"{len(rows)} campaign records written"})
+    body = "\n".join(json.dumps({k: str(v) for k, v in {**r, **common}.items()}) for r in rows)
+    r = requests.post(f"{LOGS}/insert/jsonline", params={"_stream_fields": "service.name,source"},
+                      data=body.encode(), headers={"Content-Type": "application/stream+json"}, timeout=30)
+    r.raise_for_status()
+    return dg.MaterializeResult(metadata={"records": len(rows)})
+
+
 sync = dg.define_asset_job("turingtrap_sync", selection=dg.AssetSelection.groups("turingtrap"),
                            executor_def=dg.in_process_executor,
                            description="Reads new honeypot events and updates the campaigns.")
@@ -306,5 +367,5 @@ def turingtrap_catch_up():
 tidy_daily = dg.ScheduleDefinition(job=tidy, cron_schedule="50 4 * * *", execution_timezone="America/Chicago",
                                    default_status=dg.DefaultScheduleStatus.RUNNING)
 
-defs = dg.Definitions(assets=[events, visits, campaigns], jobs=[sync, tidy], sensors=[turingtrap_new_logs],
+defs = dg.Definitions(assets=[events, visits, campaigns, campaign_records], jobs=[sync, tidy], sensors=[turingtrap_new_logs],
                       schedules=[turingtrap_catch_up, tidy_daily])
