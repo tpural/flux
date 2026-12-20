@@ -1,0 +1,23 @@
+# The first code location: one job that proves a run starts, logs and finishes. Real pipelines get
+# their own image and an entry under `deployments` in helmrelease.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dagster-homelab
+  namespace: dagster
+data:
+  definitions.py: |
+    import dagster as dg
+
+
+    @dg.op
+    def say_hello(context: dg.OpExecutionContext) -> None:
+        context.log.info("Dagster can start runs in the cluster.")
+
+
+    @dg.job(description="Checks that runs work. Safe to launch at any time.")
+    def check():
+        say_hello()
+
+
+    defs = dg.Definitions(jobs=[check])

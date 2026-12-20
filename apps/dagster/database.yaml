@@ -1,0 +1,46 @@
+# Dagster's own database and login on the shared Postgres. Safe to run again: it creates what is
+# missing and sets the password from secret.yaml.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dagster-database
+  namespace: postgres
+  annotations:
+    # Jobs can't be changed in place: flux recreates this one when it is edited.
+    kustomize.toolkit.fluxcd.io/force: enabled
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      containers:
+        - name: psql
+          image: postgres:17-alpine
+          env:
+            - {name: PGHOST, value: postgres.postgres.svc.cluster.local}
+            - {name: PGUSER, value: postgres}
+            - {name: PGDATABASE, value: postgres}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: postgres-credentials, key: POSTGRES_PASSWORD}
+            - name: DAGSTER_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: dagster-database, key: postgresql-password}
+          command: [sh, -euc]
+          args:
+            - |
+              psql -v ON_ERROR_STOP=1 <<'SQL'
+              \getenv password DAGSTER_PASSWORD
+              SELECT 'CREATE ROLE dagster LOGIN'
+                WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dagster') \gexec
+              ALTER ROLE dagster WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 50 PASSWORD :'password';
+              SELECT 'CREATE DATABASE dagster OWNER dagster'
+                WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'dagster') \gexec
+              REVOKE ALL ON DATABASE dagster FROM PUBLIC;
+              SQL
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}

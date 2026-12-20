@@ -1,0 +1,114 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: dagster
+  namespace: flux-system
+spec:
+  interval: 1h
+  url: https://dagster-io.github.io/helm
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: dagster
+  namespace: flux-system
+spec:
+  interval: 10m
+  timeout: 10m
+  releaseName: dagster
+  targetNamespace: dagster
+  chart:
+    spec:
+      chart: dagster
+      version: "1.13.35"
+      sourceRef:
+        kind: HelmRepository
+        name: dagster
+        namespace: flux-system
+  install:
+    remediation:
+      retries: 3
+  values:
+    global:
+      postgresqlSecretName: dagster-database
+    # The shared Postgres (apps/postgres); database.yaml makes the database and login.
+    generatePostgresqlPasswordSecret: false
+    postgresql:
+      enabled: false
+      postgresqlHost: postgres.postgres.svc.cluster.local
+      postgresqlUsername: dagster
+      postgresqlDatabase: dagster
+    # Runs are plain Kubernetes jobs; no Celery, RabbitMQ or Redis.
+    generateCeleryConfigSecret: false
+    telemetry:
+      enabled: false
+    dagsterWebserver:
+      image:
+        repository: docker.io/dagster/dagster-k8s
+        pullPolicy: IfNotPresent
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      resources:
+        requests: {cpu: 50m, memory: 256Mi}
+        limits: {memory: 1Gi}
+    dagsterDaemon:
+      image:
+        repository: docker.io/dagster/dagster-k8s
+        pullPolicy: IfNotPresent
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      resources:
+        requests: {cpu: 50m, memory: 256Mi}
+        limits: {memory: 1Gi}
+      runCoordinator:
+        config:
+          queuedRunCoordinator:
+            maxConcurrentRuns: 4
+    runLauncher:
+      type: K8sRunLauncher
+      config:
+        k8sRunLauncher:
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          runK8sConfig:
+            podSpecConfig:
+              nodeSelector:
+                kubernetes.io/arch: amd64
+            jobSpecConfig:
+              ttlSecondsAfterFinished: 86400
+    # Old schedule and sensor ticks; runs themselves are kept.
+    retention:
+      enabled: true
+      schedule:
+        purgeAfterDays: 30
+      sensor:
+        purgeAfterDays: {failure: 30, skipped: 7, started: 30, success: 30}
+      autoMaterialize:
+        purgeAfterDays: {failure: 30, skipped: 7, started: 30, success: 30}
+    dagster-user-deployments:
+      enabled: true
+      deployments:
+        - name: homelab
+          image:
+            repository: docker.io/dagster/dagster-k8s
+            tag: "1.13.35"
+            pullPolicy: IfNotPresent
+          dagsterApiGrpcArgs: ["--python-file", "/opt/homelab/definitions.py"]
+          port: 3030
+          # Runs get the same volume and settings.
+          includeConfigInLaunchedRuns:
+            enabled: true
+          volumes:
+            - name: code
+              configMap:
+                name: dagster-homelab
+          volumeMounts:
+            - name: code
+              mountPath: /opt/homelab
+          nodeSelector:
+            kubernetes.io/arch: amd64
+          resources:
+            requests: {cpu: 25m, memory: 192Mi}
+            limits: {memory: 512Mi}
