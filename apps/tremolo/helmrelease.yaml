@@ -366,7 +366,10 @@ spec:
                 # log of commands run. Counting them would teach you to ignore this
                 # box. They stay listed under "Sensor and your tests". Don't move the
                 # time forward to silence a finding nobody has explained.
-                query: 'service.name:=turingtrap type:=integrity _time:>=2026-12-19T01:18:00Z'
+                # The seven on Dec 20, 06:46 to 12:48 UTC, were a false alarm: an install
+                # took the watchdog's baseline before the sensor had opened its second
+                # port (fixed in push.sh). Only that message in those hours is left out.
+                query: 'service.name:=turingtrap type:=integrity _time:>=2026-12-19T01:18:00Z -(check:=listen detail:~"^new listener: [^ ]+ [^ ]+ turingtrap;$" _time:[2026-12-20T06:46:00Z, 2026-12-20T12:49:00Z])'
                 above: 0
                 problem: "The watchdog saw {value} things on the VPS that should never happen, such as a real program starting. Unless you were testing it, treat the VPS as compromised."
                 link: "#sensor"
@@ -710,11 +713,12 @@ spec:
                 type: table
                 source: logs
                 empty: None, as it should be.
-                # The same cut-off as the status check above.
+                # The same exceptions as the status check above.
                 query: >-
                   service.name:=turingtrap type:in(integrity, crash)
                   | format "Needs a look" as kind
                   | format if (type:=integrity _time:<2026-12-19T01:18:00Z) "Your test" as kind
+                  | format if (type:=integrity check:=listen detail:~"^new listener: [^ ]+ [^ ]+ turingtrap;$" _time:[2026-12-20T06:46:00Z, 2026-12-20T12:49:00Z]) "False alarm" as kind
                   | fields _time, kind, _msg
                   | sort by (_time desc)
                 columns:
