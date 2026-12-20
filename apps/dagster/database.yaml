@@ -1,5 +1,5 @@
-# Dagster's own database and login on the shared Postgres. Safe to run again: it creates what is
-# missing and sets the password from secret.yaml.
+# Databases on the shared Postgres, each with its own login: Dagster's, and TuringTrap's attackers.
+# Safe to run again: it creates what is missing and sets the passwords from secret.yaml.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -29,18 +29,25 @@ spec:
             - name: DAGSTER_PASSWORD
               valueFrom:
                 secretKeyRef: {name: dagster-database, key: postgresql-password}
+            - name: TURINGTRAP_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: turingtrap-database, key: TURINGTRAP_PG_PASSWORD}
           command: [sh, -euc]
           args:
             - |
-              psql -v ON_ERROR_STOP=1 <<'SQL'
-              \getenv password DAGSTER_PASSWORD
-              SELECT 'CREATE ROLE dagster LOGIN'
-                WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dagster') \gexec
-              ALTER ROLE dagster WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 50 PASSWORD :'password';
-              SELECT 'CREATE DATABASE dagster OWNER dagster'
-                WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'dagster') \gexec
-              REVOKE ALL ON DATABASE dagster FROM PUBLIC;
+              create() {
+              PASSWORD="$2" psql -v ON_ERROR_STOP=1 -v name="$1" <<'SQL'
+              \getenv password PASSWORD
+              SELECT format('CREATE ROLE %I LOGIN', :'name')
+                WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'name') \gexec
+              ALTER ROLE :"name" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 50 PASSWORD :'password';
+              SELECT format('CREATE DATABASE %I OWNER %I', :'name', :'name')
+                WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'name') \gexec
+              REVOKE ALL ON DATABASE :"name" FROM PUBLIC;
               SQL
+              }
+              create dagster "$DAGSTER_PASSWORD"
+              create turingtrap "$TURINGTRAP_PASSWORD"
           resources:
             requests: {cpu: 10m, memory: 32Mi}
             limits: {memory: 128Mi}

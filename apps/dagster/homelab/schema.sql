@@ -1,0 +1,100 @@
+-- The honeypot's attackers. `events` is a lasting copy of what tremolo keeps for 30 days; the other
+-- tables are worked out from it and can be rebuilt. Only campaigns.name and .notes are yours to edit.
+CREATE TABLE IF NOT EXISTS sync_state (key text PRIMARY KEY, value text NOT NULL);
+
+CREATE TABLE IF NOT EXISTS events (
+    id      text PRIMARY KEY,           -- hash of the event, so reading it twice adds nothing
+    at      timestamptz NOT NULL,
+    session uuid NOT NULL,
+    src_ip  inet NOT NULL,
+    type    text NOT NULL,
+    data    jsonb NOT NULL,
+    pending boolean NOT NULL DEFAULT true
+);
+CREATE INDEX IF NOT EXISTS events_session ON events (session, at);
+CREATE INDEX IF NOT EXISTS events_pending ON events (session) WHERE pending;
+
+CREATE TABLE IF NOT EXISTS own_addresses (src_ip inet PRIMARY KEY);
+
+CREATE TABLE IF NOT EXISTS visits (
+    session        uuid PRIMARY KEY,
+    src_ip         inet NOT NULL,
+    persona        text,
+    started_at     timestamptz NOT NULL,
+    ended_at       timestamptz,
+    client         text,
+    hassh          text,
+    attempts       int NOT NULL,
+    logged_in      boolean NOT NULL,
+    username       text,
+    password       text,
+    commands       int NOT NULL,
+    typical_gap_ms int
+);
+CREATE INDEX IF NOT EXISTS visits_ip ON visits (src_ip, started_at);
+
+CREATE TABLE IF NOT EXISTS commands (
+    session uuid NOT NULL REFERENCES visits ON DELETE CASCADE,
+    n       int NOT NULL,
+    line    text NOT NULL,
+    PRIMARY KEY (session, n)
+);
+
+CREATE TABLE IF NOT EXISTS signals (
+    id    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    kind  text NOT NULL,
+    hash  text NOT NULL,
+    value text NOT NULL,
+    UNIQUE (kind, hash)
+);
+
+CREATE TABLE IF NOT EXISTS sightings (
+    signal_id bigint NOT NULL REFERENCES signals,
+    session   uuid NOT NULL REFERENCES visits ON DELETE CASCADE,
+    PRIMARY KEY (signal_id, session)
+);
+CREATE INDEX IF NOT EXISTS sightings_session ON sightings (session);
+
+CREATE TABLE IF NOT EXISTS links (
+    a       inet NOT NULL,
+    b       inet NOT NULL,
+    score   real NOT NULL,
+    reasons jsonb NOT NULL,
+    PRIMARY KEY (a, b)
+);
+
+CREATE TABLE IF NOT EXISTS campaigns (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name       text,
+    notes      text,
+    active     boolean NOT NULL DEFAULT true,   -- false: nothing has linked them for 90 days
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS campaign_members (
+    campaign_id bigint NOT NULL REFERENCES campaigns ON DELETE CASCADE,
+    src_ip      inet NOT NULL,
+    PRIMARY KEY (campaign_id, src_ip)
+);
+
+CREATE OR REPLACE VIEW campaign_summary AS
+SELECT c.id, c.name, c.notes, c.active,
+       count(DISTINCT m.src_ip) AS addresses,
+       array_agg(DISTINCT host(m.src_ip)) AS members,
+       count(v.session) AS visits,
+       min(v.started_at) AS first_seen, max(v.started_at) AS last_seen,
+       (SELECT jsonb_object_agg(kind, n) FROM (
+            SELECT r.key AS kind, count(*) AS n
+            FROM links l CROSS JOIN LATERAL jsonb_each(l.reasons) r
+            WHERE l.a IN (SELECT src_ip FROM campaign_members WHERE campaign_id = c.id)
+              AND l.b IN (SELECT src_ip FROM campaign_members WHERE campaign_id = c.id)
+            GROUP BY r.key) k) AS linked_by
+FROM campaigns c JOIN campaign_members m ON m.campaign_id = c.id LEFT JOIN visits v ON v.src_ip = m.src_ip
+GROUP BY c.id;
+
+-- What the members of a campaign have in common.
+CREATE OR REPLACE VIEW campaign_signals AS
+SELECT m.campaign_id, s.kind, s.value, count(DISTINCT m.src_ip) AS addresses,
+       min(v.started_at) AS first_seen, max(v.started_at) AS last_seen
+FROM campaign_members m JOIN visits v ON v.src_ip = m.src_ip
+JOIN sightings x ON x.session = v.session JOIN signals s ON s.id = x.signal_id
+GROUP BY m.campaign_id, s.id HAVING count(DISTINCT m.src_ip) > 1;

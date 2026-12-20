@@ -3,8 +3,20 @@ kind: Kustomization
 resources:
 - namespace.yaml
 - secret.yaml
+- secret-turingtrap.yaml
 - database.yaml
-- definitions.yaml
 - helmrelease.yaml
 - httproute.yaml
 - networkpolicy.yaml
+# The code Dagster runs (homelab/). After changing it, raise `homelab/code` in helmrelease.yaml: the
+# code server only reads it when it starts.
+configMapGenerator:
+- name: dagster-homelab
+  namespace: dagster
+  files:
+  - homelab/definitions.py
+  - homelab/turingtrap.py
+  - homelab/patterns.py
+  - homelab/schema.sql
+generatorOptions:
+  disableNameSuffixHash: true

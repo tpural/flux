@@ -95,11 +95,18 @@ spec:
             repository: docker.io/dagster/dagster-k8s
             tag: "1.13.35"
             pullPolicy: IfNotPresent
-          dagsterApiGrpcArgs: ["--python-file", "/opt/homelab/definitions.py"]
+          dagsterApiGrpcArgs: ["--python-file", "/opt/homelab/definitions.py", "--working-directory", "/opt/homelab"]
+          annotations:
+            homelab/code: "1"
           port: 3030
           # Runs get the same volume and settings.
           includeConfigInLaunchedRuns:
             enabled: true
+          env:
+            # How often to look for new honeypot events.
+            - {name: TURINGTRAP_SYNC_MINUTES, value: "10"}
+          envSecrets:
+            - name: turingtrap-database
           volumes:
             - name: code
               configMap:
@@ -111,4 +118,5 @@ spec:
             kubernetes.io/arch: amd64
           resources:
             requests: {cpu: 25m, memory: 192Mi}
-            limits: {memory: 512Mi}
+            # Runs get this too; the first one reads a month of events.
+            limits: {memory: 1Gi}
