@@ -369,7 +369,9 @@ spec:
                 # The seven on Dec 20, 06:46 to 12:48 UTC, were a false alarm: an install
                 # took the watchdog's baseline before the sensor had opened its second
                 # port (fixed in push.sh). Only that message in those hours is left out.
-                query: 'service.name:=turingtrap type:=integrity _time:>=2026-12-19T01:18:00Z -(check:=listen detail:~"^new listener: [^ ]+ [^ ]+ turingtrap;$" _time:[2026-12-20T06:46:00Z, 2026-12-20T12:49:00Z])'
+                # The one on Dec 21 at 00:00 UTC was logrotate compressing the event log as
+                # the sensor's user (rotation no longer compresses). Checked in audit.log.
+                query: 'service.name:=turingtrap type:=integrity _time:>=2026-12-19T01:18:00Z -((check:=listen detail:~"^new listener: [^ ]+ [^ ]+ turingtrap;$" _time:[2026-12-20T06:46:00Z, 2026-12-20T12:49:00Z]) or (check:=exec detail:~"exe=./usr/bin/gzip. success=yes$" _time:[2026-12-21T00:00:00Z, 2026-12-21T00:00:30Z]))'
                 above: 0
                 problem: "The watchdog saw {value} things on the VPS that should never happen, such as a real program starting. Unless you were testing it, treat the VPS as compromised."
                 link: "#sensor"
@@ -718,7 +720,7 @@ spec:
                   service.name:=turingtrap type:in(integrity, crash)
                   | format "Needs a look" as kind
                   | format if (type:=integrity _time:<2026-12-19T01:18:00Z) "Your test" as kind
-                  | format if (type:=integrity check:=listen detail:~"^new listener: [^ ]+ [^ ]+ turingtrap;$" _time:[2026-12-20T06:46:00Z, 2026-12-20T12:49:00Z]) "False alarm" as kind
+                  | format if (type:=integrity ((check:=listen detail:~"^new listener: [^ ]+ [^ ]+ turingtrap;$" _time:[2026-12-20T06:46:00Z, 2026-12-20T12:49:00Z]) or (check:=exec detail:~"exe=./usr/bin/gzip. success=yes$" _time:[2026-12-21T00:00:00Z, 2026-12-21T00:00:30Z]))) "False alarm" as kind
                   | fields _time, kind, _msg
                   | sort by (_time desc)
                 columns:
