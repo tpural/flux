@@ -23,7 +23,9 @@ import requests
 from turingtrap import LOGS, set_state, state, visits, writing
 
 SOURCE = "https://download.db-ip.com/free/dbip-asn-lite-{month}.csv.gz"
-KINDS = ("Cloud", "Hosting", "Mobile", "ISP or other", "Unknown")
+KINDS = ("VPN or Tor", "Cloud", "Hosting", "Mobile", "ISP or other", "Unknown")
+# Raise when the rules below change: every address is looked up again.
+RULES = 2
 
 # The big clouds: anyone can rent a server there for an hour.
 CLOUD = {
@@ -36,9 +38,16 @@ CLOUD = {
     136907, 55990,                     # Huawei
     36351,                             # IBM
 }
-# Hosting companies whose names don't say so. The first four rent the servers seen attacking most.
+# Networks of VPN services and Tor exit relays: whoever is behind them is hidden.
+# Others by name, or add them to asn_kinds.
+VPN = {
+    39351,                             # 31173 Services AB: Mullvad VPN
+    215125,                            # Church of Cyberology: Tor exit relays
+}
+VPN_NAME = re.compile(r"(?i)\bvpn\b|\bproxy\b|\btor\b|anonym|privacy")
+# Hosting companies whose names don't say so. The first three rent the servers seen attacking most.
 HOSTING = {
-    47890, 48090, 198364, 215125,      # Unmanaged Ltd, Techoff (DMZHOST), Banatsync, Cyberology
+    47890, 48090, 198364,              # Unmanaged Ltd, Techoff (DMZHOST), Banatsync
     14061, 63949, 20473, 16276, 24940, 213230, 12876, 51167, 40021, 135377, 47583, 197540,
     8560, 60781, 16265, 9009, 36007, 62240, 212238, 49505, 57523, 44477, 210644, 50673, 64425,
 }
@@ -54,6 +63,8 @@ def kind(asn: int | None, owner: str | None, fixed: dict[int, str]) -> str:
         return "Unknown"
     if asn in fixed:
         return fixed[asn]
+    if asn in VPN or VPN_NAME.search(owner or ""):
+        return "VPN or Tor"
     if asn in CLOUD:
         return "Cloud"
     if asn in HOSTING or HOSTED.search(owner or ""):
@@ -121,6 +132,8 @@ def networks(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
         if not month:
             context.log.warning("no ASN data yet")
             return dg.MaterializeResult(metadata={"looked up": 0})
+        # Which file and which rules an address was looked up with.
+        month = f"{month} rules {RULES}"
         cur.execute("SELECT asn, kind FROM asn_kinds")
         fixed = dict(cur.fetchall())
         # New addresses, those looked up in an older file, and all of them after a correction.

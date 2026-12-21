@@ -463,7 +463,7 @@ spec:
               an AI agent only if a line says so.
 
           - title: Visitors who got in
-            help: Newest first, by when each address was last seen. "Why" says what they did; the verdict is the sensor's guess. Network is who owns the address (IP data by DB-IP, db-ip.com); Type guesses what it is, a rented server (Cloud, Hosting), a phone network (Mobile) or a home or business line (ISP or other), the last two often a hijacked device. Open an address to see everything.
+            help: Newest first, by when each address was last seen. "Why" says what they did; the verdict is the sensor's guess. Network is who owns the address (IP data by DB-IP, db-ip.com); Type guesses what it is, a VPN or Tor exit that hides who it is (VPN or Tor), a rented server (Cloud, Hosting), a phone network (Mobile) or a home or business line (ISP or other), the last two often a hijacked device. Open an address to see everything.
             type: table
             source: logs
             width: 12
@@ -520,7 +520,7 @@ spec:
               - {field: why, title: Why}
               - {field: src_ip, title: Country, format: country}
               - {field: network, title: Network}
-              - {field: network_type, title: Type, format: badge, highlight: [Mobile, ISP or other]}
+              - {field: network_type, title: Type, format: badge, highlight: [VPN or Tor, Mobile, ISP or other]}
               - {field: commands_run, title: Commands, format: short}
 
           - title: Groups of related attackers

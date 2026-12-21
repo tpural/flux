@@ -17,6 +17,13 @@ def test_the_type_of_a_network():
     assert n.kind(64514, "Alternet Colombia", {}) == "ISP or other"
 
 
+def test_vpns_and_tor():
+    assert n.kind(39351, "31173 Services AB", {}) == "VPN or Tor"
+    assert n.kind(215125, "Church of Cyberology", {}) == "VPN or Tor"
+    assert n.kind(64515, "Example VPN Ltd", {}) == "VPN or Tor"
+    assert n.kind(64516, "Victoria Torres Telecom", {}) == "ISP or other"
+
+
 def test_a_correction_wins():
     assert n.kind(4766, "Korea Telecom", {4766: "Hosting"}) == "Hosting"
     assert n.kind(16509, "Amazon.com, Inc.", {16509: "ISP or other"}) == "ISP or other"

@@ -152,7 +152,7 @@ CREATE TABLE IF NOT EXISTS networks (
     asn    bigint,
     owner  text,
     kind   text NOT NULL,               -- Cloud, Hosting, Mobile, ISP or other, Unknown
-    source text NOT NULL,               -- the month of the file it was looked up in
+    source text NOT NULL,               -- the file's month and the rules' version it was looked up with
     at     timestamptz NOT NULL DEFAULT now()
 );
 -- Corrections to the guessed type of a network, by hand.
