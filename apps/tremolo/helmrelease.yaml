@@ -463,7 +463,7 @@ spec:
               an AI agent only if a line says so.
 
           - title: Visitors who got in
-            help: Newest first, by when each address was last seen. "Why" says what they did; the verdict is the sensor's guess. Open an address to see everything.
+            help: Newest first, by when each address was last seen. "Why" says what they did; the verdict is the sensor's guess. Network is who owns the address (IP data by DB-IP, db-ip.com); Type guesses what it is, a rented server (Cloud, Hosting), a phone network (Mobile) or a home or business line (ISP or other), the last two often a hijacked device. Open an address to see everything.
             type: table
             source: logs
             width: 12
@@ -489,6 +489,8 @@ spec:
               count() if (type:=download) fetches,
               row_max(commands, agent, human, bot, features) if (type:=assessment) scores
               | filter logins:>0
+              | join by (src_ip) (service.name:=turingtrap type:=network | stats by (address) row_max(_time, network, network_type, asn) net | unpack_json from net fields (network, network_type, asn) | fields address, network, network_type, asn | rename address as src_ip)
+              | format if (network:="") "Unknown" as network
               | unpack_json from scores
               | unpack_json from features fields (typed_lines, backspaces)
               | format "Not sure" as kind
@@ -517,6 +519,8 @@ spec:
               - {field: kind, title: Verdict, format: badge, highlight: [Human, AI agent]}
               - {field: why, title: Why}
               - {field: src_ip, title: Country, format: country}
+              - {field: network, title: Network}
+              - {field: network_type, title: Type, format: badge, highlight: [Mobile, ISP or other]}
               - {field: commands_run, title: Commands, format: short}
 
           - title: Groups of related attackers
@@ -806,9 +810,13 @@ spec:
                 | json_array_concat ", " from users
                 | json_array_concat ", " from clients
                 | replace ("SSH-2.0-", "") at clients
+                | join by (src_ip) (service.name:=turingtrap type:=network | stats by (address) row_max(_time, network, network_type, asn) net | unpack_json from net fields (network, network_type, asn) | fields address, network, network_type, asn | rename address as src_ip)
               columns:
                 - {field: kind, title: Verdict, format: badge, highlight: [Human, AI agent]}
                 - {field: src_ip, title: Country, format: country}
+                - {field: network, title: Network}
+                - {field: asn, title: ASN}
+                - {field: network_type, title: Type}
                 - {field: clients, title: SSH client}
                 - {field: first, title: First seen, format: time}
                 - {field: last, title: Last seen, format: time}

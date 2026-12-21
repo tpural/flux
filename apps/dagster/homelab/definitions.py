@@ -2,7 +2,8 @@
 
 import dagster as dg
 
+import networks
 import reviewer
 import turingtrap
 
-defs = dg.Definitions.merge(turingtrap.defs, reviewer.defs)
+defs = dg.Definitions.merge(turingtrap.defs, networks.defs, reviewer.defs)

@@ -138,3 +138,27 @@ CREATE TABLE IF NOT EXISTS reviews (
     daily     boolean NOT NULL DEFAULT false,   -- the AI has seen it
     at        timestamptz NOT NULL DEFAULT now()
 );
+
+-- Who owns each address range (DB-IP's free ASN file, networks.py), and what each visitor's network is.
+CREATE TABLE IF NOT EXISTS asn_ranges (
+    first inet NOT NULL,
+    last  inet NOT NULL,
+    asn   bigint,
+    owner text
+);
+CREATE INDEX IF NOT EXISTS asn_ranges_first ON asn_ranges (first);
+CREATE TABLE IF NOT EXISTS networks (
+    src_ip inet PRIMARY KEY,
+    asn    bigint,
+    owner  text,
+    kind   text NOT NULL,               -- Cloud, Hosting, Mobile, ISP or other, Unknown
+    source text NOT NULL,               -- the month of the file it was looked up in
+    at     timestamptz NOT NULL DEFAULT now()
+);
+-- Corrections to the guessed type of a network, by hand.
+CREATE TABLE IF NOT EXISTS asn_kinds (
+    asn     bigint PRIMARY KEY,
+    kind    text NOT NULL,
+    note    text,
+    changed timestamptz NOT NULL DEFAULT now()
+);

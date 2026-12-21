@@ -1,6 +1,6 @@
 # Dagster has no login and can start pods, so only the LAN gateway may reach it, not other pods.
 # Its pods may reach only each other, Postgres, tremolo's logs, the AI gateway and the Kubernetes API: a pipeline that
-# needs more (the internet) gets its own rule here: GitHub's API is the only one.
+# needs more (the internet) gets its own rule here: GitHub's API and DB-IP's download.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -76,6 +76,15 @@ spec:
         - 4.249.131.166/32
         - 48.202.248.39/32
         - 48.204.201.2/32
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    # DB-IP, for the monthly ASN file (homelab/networks.py). Its download host is behind Cloudflare,
+    # at these addresses as of 2026-12-20; if they change, the download fails and last month's file
+    # is kept (a warning in the sync's log): look up download.db-ip.com again.
+    - toCIDR:
+        - 104.26.4.15/32
+        - 104.26.5.15/32
+        - 172.67.75.166/32
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
     - toEntities: [kube-apiserver]

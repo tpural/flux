@@ -16,6 +16,7 @@ configMapGenerator:
   files:
   - homelab/definitions.py
   - homelab/turingtrap.py
+  - homelab/networks.py
   - homelab/patterns.py
   - homelab/review.py
   - homelab/reviewer.py
