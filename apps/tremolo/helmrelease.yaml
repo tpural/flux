@@ -27,7 +27,7 @@ spec:
       chart: tremolo
       # 0.50.0 brought summaries, status panels and detail pages: an older one refuses the
       # TuringTrap dashboard below and won't start.
-      version: "0.52.1"
+      version: "0.53.0"
       sourceRef:
         kind: HelmRepository
         name: tremolo
@@ -524,7 +524,7 @@ spec:
               - {field: commands_run, title: Commands, format: short}
 
           - title: Groups of related attackers
-            help: Each dot is an address, and a line joins two that share scripts, files or servers. Thicker is surer. A group's name says what it was after when first seen, not who it is.
+            help: Each dot is an address seen in the time range, and a line joins two that share scripts, files or servers. Thicker is surer. "+ N earlier" counts the rest of the group, seen before the range (groups cover 90 days). A group's name says what it was after when first seen, not who it is.
             type: graph
             width: 12
             empty: No groups yet, or nothing has updated them during this time.
@@ -532,7 +532,7 @@ spec:
               service.name:=turingtrap type:=campaign_link
               run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields run)
             link: "?ip={id}"
-            graph: {from: a, to: b, group: name, note: doing, label: why, weight: score, countries: true}
+            graph: {from: a, to: b, group: name, note: doing, label: why, weight: score, total: total, countries: true}
 
           - title: Attackers that look related
             help: Addresses that share scripts, files or servers, so probably the same tool and maybe the same people. It covers the last 90 days, whatever range is picked. Open an address to see the rest of its group.

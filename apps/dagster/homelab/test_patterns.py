@@ -68,3 +68,22 @@ def test_group_names():
 
 def test_groups_join_through_others():
     assert p.groups([("a", "b"), ("c", "d"), ("b", "e")]) == [{"a", "b", "e"}, {"c", "d"}]
+
+
+def test_a_small_group_keeps_its_links_dated_by_the_less_recent_address():
+    people = [("10.0.0.3", 30), ("10.0.0.1", 20), ("10.0.0.2", 10)]
+    pairs = [("10.0.0.1", "10.0.0.2", 0.9, {"script": 1}), ("10.0.0.1", "10.0.0.3", 0.7, {"server": 1})]
+    assert p.shown_links(people, pairs) == [("10.0.0.1", "10.0.0.2", 0.9, {"script"}, 10),
+                                            ("10.0.0.1", "10.0.0.3", 0.7, {"server"}, 20)]
+
+
+def test_a_big_group_is_a_chain_from_newest_to_oldest_saying_what_each_two_share():
+    people = [(f"10.0.0.{i}", 100 - i) for i in range(30)]
+    pairs = [(f"10.0.0.{i}", f"10.0.0.{i + 1}", 0.8, {"script": 1}) for i in range(29)]
+    pairs.append(("10.0.0.0", "10.0.0.29", 0.95, {"key": 1}))
+    got = p.shown_links(people, pairs)
+    assert len(got) == 29
+    assert [(a, b) for a, b, *_ in got] == [(f"10.0.0.{i}", f"10.0.0.{i + 1}") for i in range(29)]
+    assert got[0][3] == {"script"} and got[0][4] == 99 and got[-1][4] == 71
+    # Any recent stretch stays linked: the 5 newest are joined by 4 lines all dated within it.
+    assert [g[4] for g in got[:4]] == [99, 98, 97, 96]

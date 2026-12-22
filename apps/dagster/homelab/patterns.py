@@ -7,6 +7,7 @@ ever compared and stored, never run.
 import hashlib
 import ipaddress
 import re
+from collections import defaultdict
 from urllib.parse import urlsplit
 
 # Raise this after changing the rules: the next run works everything out again from the events.
@@ -224,6 +225,28 @@ def group_name(doing: str, taken) -> str:
     if kind not in taken and f"{kind} 1" not in taken:
         return kind
     return next(name for n in range(2, len(taken) + 3) if (name := f"{kind} {n}") not in taken)
+
+
+def shown_links(people: list[tuple[str, object]], pairs: list[tuple[str, str, float, dict]], ring: int = 24) -> list[tuple]:
+    """The lines to draw for a group, as (a, b, sure, kinds, when), `when` being the last time the
+    less recent of the two was seen: a page showing a time range then keeps the addresses seen in it.
+
+    `people` is (address, last seen), newest first. A group of up to `ring` keeps its own links. A
+    bigger one is drawn as dots, so it gets a chain from the newest to the oldest instead, each line
+    saying what the two share: any recent stretch of it stays together, and it takes one line an
+    address where a big group's own links can be thousands, or a chain in address order.
+    """
+    last = dict(people)
+    if len(people) <= ring:
+        return [(a, b, sure, set(reasons), min(last[a], last[b])) for a, b, sure, reasons in pairs if a in last and b in last]
+    kinds: dict[str, set] = defaultdict(set)
+    best: dict[str, float] = defaultdict(float)
+    for a, b, sure, reasons in pairs:
+        for ip in (a, b):
+            kinds[ip] |= set(reasons)
+            best[ip] = max(best[ip], sure)
+    return [(a, b, min(best[a], best[b]), (kinds[a] & kinds[b]) or (kinds[a] | kinds[b]), seen)
+            for (a, _), (b, seen) in zip(people, people[1:])]
 
 
 def groups(links: list[tuple[str, str]]) -> list[set[str]]:

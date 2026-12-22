@@ -305,8 +305,10 @@ def records(cur) -> list[dict]:
         out += [{**common, "type": "campaign_member", "_msg": f"{ip} is in {title}", "address": ip,
                  "why": patterns.why(kinds[ip]), "visits": n, "commands": ran, "last": seen.isoformat()}
                 for ip, n, seen, ran in people]
-        out += [{**common, "type": "campaign_link", "_msg": f"{a} and {b} are linked", "a": a, "b": b,
-                 "why": patterns.why(reasons), "score": round(sure, 2)} for a, b, sure, reasons in pairs]
+        # Dated by when they were seen, so the page's time range picks them; `total` says how many more.
+        out += [{**common, "type": "campaign_link", "_msg": f"{a} and {b} are linked", "a": a, "b": b, "_time": when.isoformat(),
+                 "why": patterns.why(reasons), "score": round(sure, 2), "total": size}
+                for a, b, sure, reasons, when in patterns.shown_links([(ip, seen) for ip, _, seen, _ in people], pairs)]
     return out
 
 
@@ -318,10 +320,11 @@ def campaign_records(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
     # The honeypot's own service name, because upkeeper (the AI agent) is kept out of that: this is
     # attackers' text too. `address`, not `src_ip`, so nobody looks like they were just here.
     now = datetime.now(timezone.utc).isoformat()
+    # A record's own _time wins: a link is dated by when its addresses were seen.
     common = {"_time": now, "run": context.run_id, "service.name": "turingtrap", "source": "dagster"}
     # A heartbeat too, so the page can tell "no groups" from "not running".
     rows.append({"type": "campaign_sync", "_msg": f"{len(rows)} campaign records written"})
-    body = "\n".join(json.dumps({k: str(v) for k, v in {**r, **common}.items()}) for r in rows)
+    body = "\n".join(json.dumps({k: str(v) for k, v in {**common, **r}.items()}) for r in rows)
     r = requests.post(f"{LOGS}/insert/jsonline", params={"_stream_fields": "service.name,source"},
                       data=body.encode(), headers={"Content-Type": "application/stream+json"}, timeout=30)
     r.raise_for_status()
