@@ -27,7 +27,7 @@ spec:
       chart: tremolo
       # 0.50.0 brought summaries, status panels and detail pages: an older one refuses the
       # TuringTrap dashboard below and won't start.
-      version: "0.51.0"
+      version: "0.52.1"
       sourceRef:
         kind: HelmRepository
         name: tremolo
