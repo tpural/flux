@@ -712,6 +712,27 @@ spec:
                   - {field: value, title: Value, copy: true}
                   - {field: addresses, title: From}
                   - {field: last, title: Last seen, format: time}
+              - title: Miner wallets
+                help: Who the miners started here would pay, read from the command line or the miner's settings. One wallet seen from many addresses is usually one group. The pools are only recorded, never contacted.
+                type: table
+                source: logs
+                width: 12
+                empty: No miner was set up during this time.
+                query: >-
+                  service.name:=turingtrap type:=mining -src_ip:in(service.name:=turingtrap test:=true | fields src_ip) $visitors
+                  | format if (wallet:="") "(none given)" as wallet
+                  | stats by (wallet) uniq_values(coin) limit 1 as coin, uniq_values(pool) limit 5 as pools, count_uniq(src_ip) addresses, count_uniq(session) sessions, min(_time) first, max(_time) last
+                  | json_array_concat ", " from coin
+                  | json_array_concat ", " from pools
+                  | sort by (addresses desc, last desc)
+                columns:
+                  - {field: wallet, title: Wallet, copy: true}
+                  - {field: coin, title: Coin}
+                  - {field: pools, title: Pools}
+                  - {field: addresses, title: Addresses, format: short}
+                  - {field: sessions, title: Sessions, format: short}
+                  - {field: first, title: First seen, format: time}
+                  - {field: last, title: Last seen, format: time}
               - title: SSH client fingerprints seen from several addresses
                 help: A HASSH is a fingerprint of the SSH program, not of a person. Sharing one can mean the same tool, or just a popular one such as Go's.
                 type: table
