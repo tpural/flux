@@ -160,7 +160,7 @@ def wallet_records(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
     return dg.MaterializeResult(metadata={"records": len(rows)})
 
 
-wallets_job = dg.define_asset_job("miner_wallets", selection=dg.AssetSelection.groups("miners"),
+wallets_job = dg.define_asset_job("miner_wallet_stats", selection=dg.AssetSelection.groups("miners"),
                                   executor_def=dg.in_process_executor,
                                   description="Asks public pools, through Tor, what the honeypot's miner wallets earn.")
 wallets_daily = dg.ScheduleDefinition(job=wallets_job, cron_schedule="40 5 * * *", execution_timezone="America/Chicago",
