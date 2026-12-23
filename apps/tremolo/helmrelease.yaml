@@ -259,7 +259,12 @@ spec:
 
         ## turingtrap-down
 
-        The sensor stopped sending `turingtrap_up` for 10 minutes. In order:
+        The sensor stopped sending `turingtrap_up` for 10 minutes. If the summary says the link was cut on
+        purpose, the Discord bot disconnected it after an alert (usually turingtrap-breach) and it stays off
+        until someone reconnects: read that alert's runbook first, and once it's explained, `/link reconnect`
+        in Discord (or `kubectl -n turingtrap-link scale deploy/turingtrap-link --replicas=1`). The
+        sensor keeps its logs meanwhile and sends them with their own times once the link is back; metrics
+        for the gap are lost. Otherwise, in order:
 
         - The link pod: `kubectl -n turingtrap-link get pods` and its logs (nginx access lines and errors).
           Not ready means no WireGuard handshake with the VPS in 3 minutes.
@@ -1225,15 +1230,29 @@ spec:
         turingtrap-down.star: |
           # The TuringTrap sensor stopped reporting: the sensor, the VPS, or the
           # WireGuard link to it is down. Quiet until it has reported at least once.
+          # When tremolo-discord cut the link on purpose (it does after a breach
+          # alert) and nothing has been reported since, the summary says so: that
+          # outage lasts until someone reconnects with /link.
           EVERY = "5m"
           FOR = "10m"
+          LINK = 'k8s.container.name:=tremolo-discord "link" | unpack_json fields (msg, do, rule) | filter msg:=link'
+          RULES = ["turingtrap-breach", "turingtrap-canary", "turingtrap-agent", "turingtrap-crash"]
 
           def check(now):
               if not metric("max(max_over_time(turingtrap_up[7d]))"):
                   return ok()
-              if not metric("max(max_over_time(turingtrap_up[10m]))"):
-                  return alert("TuringTrap hasn't reported for 10 minutes: check the VPS, the sensor service and the turingtrap-link pod")
-              return ok()
+              if metric("max(max_over_time(turingtrap_up[10m]))"):
+                  return ok()
+              for e in logs(LINK, since = "168h", limit = 1):
+                  if e.get("do") != "disconnect":
+                      break
+                  ago = now.unix - time.parse_time(e["_time"]).unix
+                  # Reports from a minute after the cut on: none means it is still off.
+                  if ago > 120 and not metric("max(max_over_time(turingtrap_up[%ds]))" % (ago - 60)):
+                      rule = e.get("rule", "")
+                      by = "the %s alert" % rule if rule in RULES else "hand"
+                      return alert("TuringTrap's link was cut on purpose by %s %d minutes ago and is still off. Check why, then /link reconnect in Discord" % (by, ago // 60))
+              return alert("TuringTrap hasn't reported for 10 minutes: check the VPS, the sensor service and the turingtrap-link pod")
         turingtrap-canary.star: |
           # Someone used a credential the honeypot planted. This is security telemetry
           # from a honeypot, not a fault: nothing in the homelab needs fixing.
