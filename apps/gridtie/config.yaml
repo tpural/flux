@@ -29,7 +29,7 @@ models:
     routes:
       - {provider: local, model: qwen3-next-80b, maxContext: 65536}
       - {provider: openrouter, model: qwen/qwen3-next-80b-a3b-instruct}
-  # Dagster's daily look at the honeypot (apps/dagster/homelab/reviewer.py). Paid: about $0.30 a day.
+  # Dagster's daily look at the honeypot (the pipelines repo, turingtrap/reviewer.py). Paid: about $0.30 a day.
   turingtrap-review:
     name: GPT-6.2 Sol (honeypot review)
     routes:

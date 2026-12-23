@@ -89,17 +89,20 @@ spec:
         purgeAfterDays: {failure: 30, skipped: 7, started: 30, success: 30}
     dagster-user-deployments:
       enabled: true
+      # The code's image is private; runs inherit this.
+      imagePullSecrets:
+        - name: ghcr-regcred
       deployments:
         - name: homelab
+          # The code is in the private repo tpural/pipelines (turingtrap/), built into this image:
+          # bump its VERSION there, then set the tag and digest CI published here.
           image:
-            repository: docker.io/dagster/dagster-k8s
-            tag: "1.13.35"
+            repository: ghcr.io/tpural/pipelines
+            tag: "0.1.0@sha256:9f73f91798206fc0dcf8bc13e6d2858d4edde1d27d5cfc6cabf1398ce7675222"
             pullPolicy: IfNotPresent
-          dagsterApiGrpcArgs: ["--python-file", "/opt/homelab/definitions.py", "--working-directory", "/opt/homelab"]
-          annotations:
-            homelab/code: "13"
+          dagsterApiGrpcArgs: ["--python-file", "/opt/pipelines/turingtrap/definitions.py", "--working-directory", "/opt/pipelines/turingtrap"]
           port: 3030
-          # Runs get the same volume and settings.
+          # Runs get the same image, pull secret and settings.
           includeConfigInLaunchedRuns:
             enabled: true
           env:
@@ -112,13 +115,6 @@ spec:
             - {name: TURINGTRAP_REPO, value: tpural/TuringTrap}
           envSecrets:
             - name: turingtrap-database
-          volumes:
-            - name: code
-              configMap:
-                name: dagster-homelab
-          volumeMounts:
-            - name: code
-              mountPath: /opt/homelab
           nodeSelector:
             kubernetes.io/arch: amd64
           resources:

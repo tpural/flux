@@ -34,21 +34,21 @@ spec:
             app: postgres
       toPorts:
         - ports: [{port: "5432", protocol: TCP}]
-    # The honeypot's events (homelab/turingtrap.py).
+    # The honeypot's events (pipelines repo, turingtrap/turingtrap.py).
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: tremolo
             app.kubernetes.io/name: logs
       toPorts:
         - ports: [{port: "9428", protocol: TCP}]
-    # The AI gateway, for the honeypot's daily review (homelab/reviewer.py).
+    # The AI gateway, for the honeypot's daily review (pipelines repo, turingtrap/reviewer.py).
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: gridtie
             app: gridtie
       toPorts:
         - ports: [{port: "8080", protocol: TCP}]
-    # GitHub's API, for the reviewer's issues (homelab/reviewer.py). Cilium here can't allow a
+    # GitHub's API, for the reviewer's issues (pipelines repo, turingtrap/reviewer.py). Cilium here can't allow a
     # name (no L7 proxy), so these are the "api" ranges GitHub publishes at api.github.com/meta,
     # IPv4, as of 2026-12-20. If posting starts failing with timeouts, compare them with that list.
     - toCIDR:
@@ -78,7 +78,7 @@ spec:
         - 48.204.201.2/32
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
-    # DB-IP, for the monthly ASN file (homelab/networks.py). Its download host is behind Cloudflare,
+    # DB-IP, for the monthly ASN file (pipelines repo, turingtrap/networks.py). Its download host is behind Cloudflare,
     # at these addresses as of 2026-12-20; if they change, the download fails and last month's file
     # is kept (a warning in the sync's log): look up download.db-ip.com again.
     - toCIDR:
@@ -87,7 +87,7 @@ spec:
         - 172.67.75.166/32
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
-    # The Tor client, for the miner wallets' stats from public pools (homelab/miners.py). Those
+    # The Tor client, for the miner wallets' stats from public pools (pipelines repo, turingtrap/miners.py). Those
     # requests go nowhere else.
     - toEndpoints:
         - matchLabels:
