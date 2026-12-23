@@ -29,6 +29,7 @@ resources:
 - ../../apps/upkeeper/flux.yaml
 - ../../apps/searxng/flux.yaml
 - ../../apps/turingtrap-link/flux.yaml
+- ../../apps/tor-proxy/flux.yaml
 
 components:
 - config/metallb

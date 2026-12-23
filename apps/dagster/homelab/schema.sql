@@ -162,3 +162,25 @@ CREATE TABLE IF NOT EXISTS asn_kinds (
     note    text,
     changed timestamptz NOT NULL DEFAULT now()
 );
+
+-- Wallets the honeypot's miners were set to pay, and what public pools say they earn (miners.py).
+CREATE TABLE IF NOT EXISTS miner_wallets (
+    wallet     text PRIMARY KEY,
+    coin       text NOT NULL,
+    pools      text[] NOT NULL DEFAULT '{}',      -- pool hosts seen with it
+    addresses  text[] NOT NULL DEFAULT '{}',      -- visitors that set it
+    first_seen timestamptz NOT NULL,
+    last_seen  timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wallet_stats (
+    wallet      text NOT NULL,
+    pool        text NOT NULL,                     -- the pool asked, by name
+    hashrate    double precision NOT NULL,         -- H/s when asked
+    paid_xmr    double precision NOT NULL,
+    due_xmr     double precision NOT NULL,
+    payments    integer NOT NULL,
+    last_share  timestamptz,
+    usd_per_xmr double precision,                  -- the price that day, when known
+    at          timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS wallet_stats_wallet ON wallet_stats (wallet, pool, at DESC);

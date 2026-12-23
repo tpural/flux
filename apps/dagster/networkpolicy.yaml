@@ -1,6 +1,6 @@
 # Dagster has no login and can start pods, so only the LAN gateway may reach it, not other pods.
 # Its pods may reach only each other, Postgres, tremolo's logs, the AI gateway and the Kubernetes API: a pipeline that
-# needs more (the internet) gets its own rule here: GitHub's API and DB-IP's download.
+# needs more (the internet) gets its own rule here: GitHub's API, DB-IP's download and the Tor client.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -87,6 +87,14 @@ spec:
         - 172.67.75.166/32
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
+    # The Tor client, for the miner wallets' stats from public pools (homelab/miners.py). Those
+    # requests go nowhere else.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: tor-proxy
+            app: tor-proxy
+      toPorts:
+        - ports: [{port: "9080", protocol: TCP}]
     - toEntities: [kube-apiserver]
       toPorts:
         - ports: [{port: "6443", protocol: TCP}]

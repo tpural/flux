@@ -733,6 +733,26 @@ spec:
                   - {field: sessions, title: Sessions, format: short}
                   - {field: first, title: First seen, format: time}
                   - {field: last, title: Last seen, format: time}
+              - title: What the miner wallets earn
+                help: Each Monero wallet's totals as its public pool reports them, checked once a day through Tor, so pick a range of a day or more. Worth is paid plus due at that day's price. A wallet on a private pool isn't listed.
+                type: table
+                source: logs
+                width: 12
+                empty: No pool knew any of the wallets during this time.
+                query: >-
+                  service.name:=turingtrap type:=wallet_stats source:=dagster
+                  | stats by (wallet, pool) row_max(_time, paid_xmr, due_xmr, hashrate, usd, payments, last_share) newest
+                  | unpack_json from newest fields (paid_xmr, due_xmr, hashrate, usd, payments, last_share)
+                  | sort by (paid_xmr desc, due_xmr desc)
+                columns:
+                  - {field: wallet, title: Wallet, copy: true}
+                  - {field: pool, title: Pool}
+                  - {field: paid_xmr, title: Paid (XMR)}
+                  - {field: due_xmr, title: Due (XMR)}
+                  - {field: usd, title: Worth (USD)}
+                  - {field: hashrate, title: Hashrate (H/s), format: short}
+                  - {field: payments, title: Payouts, format: short}
+                  - {field: last_share, title: Last mined, format: time}
               - title: SSH client fingerprints seen from several addresses
                 help: A HASSH is a fingerprint of the SSH program, not of a person. Sharing one can mean the same tool, or just a popular one such as Go's.
                 type: table

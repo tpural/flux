@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tor-proxy
+  namespace: tor-proxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tor-proxy
+  template:
+    metadata:
+      labels:
+        app: tor-proxy
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets:
+        - name: ghcr-regcred
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10050
+        runAsGroup: 10050
+        fsGroup: 10050
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: tor
+          image: ghcr.io/tpural/turingtrap-tor:0.1.0@sha256:ba43cb5cba191e5afdf32b166914136fc29c3606468156c6743a35972f218ab5
+          ports:
+            - {name: tunnel, containerPort: 9080}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            tcpSocket: {port: 9080}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 10m, memory: 48Mi}
+            limits: {memory: 192Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/tor}
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tor-proxy
+  namespace: tor-proxy
+spec:
+  selector:
+    app: tor-proxy
+  ports:
+    - {name: tunnel, port: 9080, targetPort: 9080}

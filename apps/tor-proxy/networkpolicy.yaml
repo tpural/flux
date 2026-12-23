@@ -1,0 +1,26 @@
+# A Tor client (no relay, no exit: see its torrc) that Dagster's lookups about
+# attackers leave through, so public services see a Tor exit and not the home
+# address. Only Dagster may use it, and it may reach only the internet: Tor's
+# relays listen on many ports, so any port, but no address inside.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tor-proxy
+  namespace: tor-proxy
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: dagster
+      ports:
+        - {protocol: TCP, port: 9080}
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8]
+      ports:
+        - {protocol: TCP}
