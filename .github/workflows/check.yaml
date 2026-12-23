@@ -1,0 +1,18 @@
+# Checks tremolo's rules and dashboards with the tremolo version flux deploys.
+# Flux applies main at once, so this can't stop a bad push: run
+# scripts/check-tremolo.sh before pushing. This catches what skipped it.
+name: check
+on:
+  push:
+    paths: [apps/tremolo/helmrelease.yaml, scripts/check-tremolo.sh, .github/workflows/check.yaml]
+  pull_request:
+    paths: [apps/tremolo/helmrelease.yaml, scripts/check-tremolo.sh, .github/workflows/check.yaml]
+permissions:
+  contents: read
+jobs:
+  tremolo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet pyyaml
+      - run: scripts/check-tremolo.sh
