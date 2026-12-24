@@ -378,7 +378,10 @@ spec:
                 # the sensor's user (rotation no longer compresses). Checked in audit.log.
                 # The one at 00:58 UTC was the clock service's brief NTP socket, which the
                 # watchdog now leaves out by its owner.
-                query: 'service.name:=turingtrap type:=integrity _time:>=2026-12-19T01:18:00Z -((check:=listen detail:~"^new listener: [^ ]+ [^ ]+ turingtrap;$" _time:[2026-12-20T06:46:00Z, 2026-12-20T12:49:00Z]) or (check:=exec detail:~"exe=./usr/bin/gzip. success=yes$" _time:[2026-12-21T00:00:00Z, 2026-12-21T00:00:30Z]) or (check:=listen detail:~"^new listener: udp [^ ]+ systemd-timesyn;$" _time:[2026-12-21T00:58:00Z, 2026-12-21T00:58:30Z]))'
+                # The one on Dec 24 at 00:00 UTC was logrotate itself, caught while it ran as the
+                # sensor's user to rotate the event log (the log moved to a root-owned folder, so
+                # rotation no longer switches user).
+                query: 'service.name:=turingtrap type:=integrity _time:>=2026-12-19T01:18:00Z -((check:=listen detail:~"^new listener: [^ ]+ [^ ]+ turingtrap;$" _time:[2026-12-20T06:46:00Z, 2026-12-20T12:49:00Z]) or (check:=exec detail:~"exe=./usr/bin/gzip. success=yes$" _time:[2026-12-21T00:00:00Z, 2026-12-21T00:00:30Z]) or (check:=listen detail:~"^new listener: udp [^ ]+ systemd-timesyn;$" _time:[2026-12-21T00:58:00Z, 2026-12-21T00:58:30Z]) or (check:=process detail:~"^process /usr/sbin/logrotate " _time:[2026-12-24T00:00:00Z, 2026-12-24T00:00:30Z]))'
                 above: 0
                 problem: "The watchdog saw {value} things on the VPS that should never happen, such as a real program starting. Unless you were testing it, treat the VPS as compromised."
                 link: "#sensor"
@@ -828,7 +831,7 @@ spec:
                   service.name:=turingtrap type:in(integrity, crash)
                   | format "Needs a look" as kind
                   | format if (type:=integrity _time:<2026-12-19T01:18:00Z) "Your test" as kind
-                  | format if (type:=integrity ((check:=listen detail:~"^new listener: [^ ]+ [^ ]+ turingtrap;$" _time:[2026-12-20T06:46:00Z, 2026-12-20T12:49:00Z]) or (check:=exec detail:~"exe=./usr/bin/gzip. success=yes$" _time:[2026-12-21T00:00:00Z, 2026-12-21T00:00:30Z]) or (check:=listen detail:~"^new listener: udp [^ ]+ systemd-timesyn;$" _time:[2026-12-21T00:58:00Z, 2026-12-21T00:58:30Z]))) "False alarm" as kind
+                  | format if (type:=integrity ((check:=listen detail:~"^new listener: [^ ]+ [^ ]+ turingtrap;$" _time:[2026-12-20T06:46:00Z, 2026-12-20T12:49:00Z]) or (check:=exec detail:~"exe=./usr/bin/gzip. success=yes$" _time:[2026-12-21T00:00:00Z, 2026-12-21T00:00:30Z]) or (check:=listen detail:~"^new listener: udp [^ ]+ systemd-timesyn;$" _time:[2026-12-21T00:58:00Z, 2026-12-21T00:58:30Z]) or (check:=process detail:~"^process /usr/sbin/logrotate " _time:[2026-12-24T00:00:00Z, 2026-12-24T00:00:30Z]))) "False alarm" as kind
                   | fields _time, kind, _msg
                   | sort by (_time desc)
                 columns:
