@@ -98,7 +98,7 @@ spec:
           # bump its VERSION there, then set the tag and digest CI published here.
           image:
             repository: ghcr.io/tpural/pipelines
-            tag: "0.2.0@sha256:34f88853f71722a185a3a9bf7c9d3bf58ac581219b0038b0d830710b7c64c645"
+            tag: "0.3.0@sha256:6b3baf47b5c5a1c6a2ed0f10a161922035fed38d0db2565d96c02d79ec73ac15"
             pullPolicy: IfNotPresent
           dagsterApiGrpcArgs: ["--python-file", "/opt/pipelines/turingtrap/definitions.py", "--working-directory", "/opt/pipelines/turingtrap"]
           port: 3030

@@ -27,7 +27,7 @@ spec:
       chart: tremolo
       # 0.50.0 brought summaries, status panels and detail pages: an older one refuses the
       # TuringTrap dashboard below and won't start.
-      version: "0.58.0"
+      version: "0.59.0"
       sourceRef:
         kind: HelmRepository
         name: tremolo
@@ -332,9 +332,10 @@ spec:
         # "persistence" intent too, because reading authorized_keys sets it off.
         #
         # The groups of related attackers (type campaign, campaign_member and campaign_link) aren't
-        # the sensor's: a Dagster pipeline works them out (apps/dagster in the flux
-        # repo) and writes them back here every few minutes. Only the newest batch
-        # ("run") counts.
+        # the sensor's: a Dagster pipeline works them out and writes them back here when
+        # they change, and at least every 30 minutes. Only the batch the newest
+        # campaign_sync names as its "snapshot" counts. The attacker groups dashboard
+        # (turingtrap-groups) lists them all, with a page per group.
         #
         # Commands, usernames, passwords, paths and URLs are whatever attackers typed.
         # tremolo only ever shows them as text.
@@ -553,35 +554,26 @@ spec:
               - {field: commands_run, title: Commands, format: short}
 
           - title: Groups of related attackers
-            help: Each dot is an address seen in the time range, and a line joins two that share scripts, files or servers. Thicker is surer. "+ N earlier" counts the rest of the group, seen before the range (groups cover 90 days). A group's name says what it was after when first seen, not who it is.
-            type: graph
-            width: 12
-            empty: No groups yet, or nothing has updated them during this time.
-            query: >-
-              service.name:=turingtrap type:=campaign_link
-              run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields run)
-            link: "?ip={id}"
-            graph: {from: a, to: b, group: name, note: doing, label: why, weight: score, total: total, countries: true}
-
-          - title: Attackers that look related
-            help: Addresses that share scripts, files or servers, so probably the same tool and maybe the same people. It covers the last 90 days, whatever range is picked. Open an address to see the rest of its group.
+            help: >-
+              Addresses that share something they own (an SSH key, wallet, download or relay target) are one group;
+              ones that only run the same commands are a group of the same tool. Strongest first. It covers the last 90
+              days, whatever range is picked. Open a group for its addresses and links; ordinary scanners are listed there too.
             type: table
             source: logs
             width: 12
             empty: No groups yet, or nothing has updated them during this time.
             query: >-
-              service.name:=turingtrap type:=campaign
-              run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields run)
-              | sort by (last desc)
+              service.name:=turingtrap type:=campaign section:=main
+              run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot)
+              | sort by (rank, last desc)
             columns:
-              - {field: name, title: Group}
-              - {field: addresses, title: Addresses, format: short}
-              - {field: doing, title: What they're after}
-              - {field: why, title: What links them}
-              - {field: strength, title: Related, format: badge, highlight: [Likely]}
-              - {field: evidence, title: Shared servers and files}
-              - {field: newest, title: Newest address, link: "?ip={newest}"}
-              - {field: others, title: Others}
+              - {field: name, title: Group, link: "/d/turingtrap-groups?group={name}"}
+              - {field: new, title: New, format: badge, highlight: [New]}
+              - {field: doing, title: What they're after, format: tags}
+              - {field: addresses, title: Addresses, format: bar}
+              - {field: confidence, title: How sure, format: badge, highlight: [High]}
+              - {field: basis, title: Why we think so}
+              - {field: why, title: What links them, format: tags, highlight: [Same miner wallet, Same SSH key, Set the same password, Same private mining pool, Same download, Same download server, Same relay target]}
               - {field: last, title: Last seen, format: time}
 
           - title: What they did inside
@@ -930,22 +922,22 @@ spec:
                 - {field: commands_run, title: Commands, format: short}
 
             - title: Related addresses
-              help: Others that share scripts, files or servers with this one. Probably the same tool, not proof of the same person.
+              help: Others in this address's group. A shared SSH key, wallet or download server means the same operator; the same commands only mean the same tool.
               type: table
               source: logs
               width: 12
               empty: Nothing links this address to another.
               query: >-
                 service.name:=turingtrap type:=campaign_member -address:="$ip"
-                run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields run)
+                run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot)
                 campaign:in(service.name:=turingtrap type:=campaign_member address:="$ip"
-                run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields run) | fields campaign)
+                run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot) | fields campaign)
                 | sort by (last desc)
               columns:
                 - {field: address, title: Address, link: "?ip={address}"}
                 - {field: address, title: Country, format: country}
-                - {field: name, title: Group}
-                - {field: why, title: What links it to the group}
+                - {field: name, title: Group, link: "/d/turingtrap-groups?group={name}"}
+                - {field: why, title: What links it to the group, format: tags}
                 - {field: visits, title: Visits, format: short}
                 - {field: commands, title: Commands, format: short}
                 - {field: last, title: Last seen, format: time}
@@ -1173,6 +1165,138 @@ spec:
                   query: 'service.name:=turingtrap src_ip:="$ip"'
                   empty: Nothing from this address during this time.
                   width: 12
+      turingtrap-groups.yaml: |
+        # Groups of related attackers at the honeypot, and a page per group (?group=<name>).
+        #
+        # A Dagster pipeline works the groups out from the honeypot's records and writes
+        # them here (types campaign, campaign_member and campaign_link) when they change,
+        # and at least every 30 minutes. Only the batch the newest campaign_sync names as
+        # its "snapshot" counts, so every query reads that one.
+        #
+        # How a group is made: addresses sharing something they own (an SSH key, a miner
+        # wallet, a download or relay target, a password they set) are one group, however
+        # many. Addresses that only run the same commands are a group of the same tool,
+        # never joined to an owned group. "How sure" says which, with the reason.
+        #
+        # Names, commands and evidence come from attackers. tremolo only shows them as text.
+        id: turingtrap-groups
+        title: Attacker groups
+        group: Security
+        description: Attackers at the honeypot that share keys, wallets, servers or tools.
+        range: 30d
+        variables:
+          - group
+
+        panels:
+          - title: Groups
+            help: Strongest first. It covers the last 90 days, whatever range is picked.
+            type: table
+            source: logs
+            width: 12
+            empty: No groups yet, or nothing has updated them during this time.
+            query: >-
+              service.name:=turingtrap type:=campaign section:=main
+              run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot)
+              | sort by (rank, last desc)
+            columns:
+              - {field: name, title: Group, link: "?group={name}"}
+              - {field: new, title: New, format: badge, highlight: [New]}
+              - {field: doing, title: What they're after, format: tags}
+              - {field: addresses, title: Addresses, format: bar}
+              - {field: visits, title: Visits, format: short}
+              - {field: confidence, title: How sure, format: badge, highlight: [High]}
+              - {field: basis, title: Why we think so}
+              - {field: why, title: What links them, format: tags, highlight: [Same miner wallet, Same SSH key, Set the same password, Same private mining pool, Same download, Same download server, Same relay target]}
+              - {field: first, title: First seen, format: time}
+              - {field: last, title: Last seen, format: time}
+
+        sections:
+          - title: Other scanners
+            help: Groups that only run the same commands to look around, and share nothing they own. Common off-the-shelf scanners, mostly.
+            collapsed: true
+            panels:
+              - title: Scanners
+                type: table
+                source: logs
+                width: 12
+                empty: None.
+                query: >-
+                  service.name:=turingtrap type:=campaign section:=scanners
+                  run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot)
+                  | sort by (addresses desc, last desc)
+                columns:
+                  - {field: name, title: Group, link: "?group={name}"}
+                  - {field: addresses, title: Addresses, format: bar}
+                  - {field: confidence, title: How sure, format: badge}
+                  - {field: basis, title: Why we think so}
+                  - {field: last, title: Last seen, format: time}
+
+        detail:
+          variable: group
+          back: All groups
+          label: Group name
+          help: One group of related attackers. A shared SSH key, wallet or download server means the same operator; the same commands only mean the same tool.
+          panels:
+            - type: stat
+              title: The group
+              source: logs
+              width: 12
+              empty: No group by this name now. Names come from the evidence, so it may have changed; look for it in the list.
+              query: >-
+                service.name:=turingtrap type:=campaign name:="$group"
+                run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot)
+                | limit 1
+              columns:
+                - {field: addresses, title: Addresses, format: short}
+                - {field: visits, title: Visits, format: short}
+                - {field: confidence, title: How sure, format: badge, highlight: [High]}
+                - {field: first, title: First seen, format: time}
+                - {field: last, title: Last seen, format: time}
+            - type: stat
+              title: Why they're one group
+              source: logs
+              width: 12
+              query: >-
+                service.name:=turingtrap type:=campaign name:="$group"
+                run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot)
+                | limit 1
+              columns:
+                - {field: basis, title: Because}
+                - {field: why, title: What links them, format: tags, highlight: [Same miner wallet, Same SSH key, Set the same password, Same private mining pool, Same download, Same download server, Same relay target]}
+                - {field: doing, title: What they're after, format: tags}
+                - {field: variants, title: Known families, format: tags}
+                - {field: like, title: Uses the tool of}
+                - {field: evidence, title: "Shared keys, servers and files", format: tags}
+                - {field: notes, title: Your notes}
+            - title: Addresses
+              help: Newest first. Open one for everything it did.
+              type: table
+              source: logs
+              width: 12
+              empty: No addresses.
+              query: >-
+                service.name:=turingtrap type:=campaign_member name:="$group"
+                run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot)
+                | sort by (last desc)
+              columns:
+                - {field: address, title: Address, link: "/d/turingtrap?ip={address}"}
+                - {field: address, title: Country, format: country}
+                - {field: why, title: What links it, format: tags}
+                - {field: visits, title: Visits, format: short}
+                - {field: commands, title: Commands, format: short}
+                - {field: last, title: Last seen, format: time}
+            - title: How they're linked
+              help: >-
+                Each dot is an address seen in the time range. In a small group a line joins two that share something, thicker
+                when surer. A big group is drawn as a chain from newest to oldest, each line saying only what the whole group shares.
+              type: graph
+              width: 12
+              empty: No addresses of this group were seen in the time range.
+              query: >-
+                service.name:=turingtrap type:=campaign_link name:="$group"
+                run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot)
+              link: "/d/turingtrap?ip={id}"
+              graph: {from: a, to: b, group: name, note: doing, label: why, weight: score, total: total, countries: true}
       upkeeper.yaml: |
         id: upkeeper
         title: upkeeper
