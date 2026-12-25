@@ -472,7 +472,7 @@ spec:
               an AI agent only if a line says so.
 
           - title: Visitors who got in
-            help: Newest first, by when each address was last seen. "Why" says what they did; the verdict is the sensor's guess. Network is who owns the address (IP data by DB-IP, db-ip.com); Type guesses what it is, a VPN or Tor exit that hides who it is (VPN or Tor), a rented server (Cloud, Hosting), a phone network (Mobile) or a home or business line (ISP or other), the last two often a hijacked device. Open an address to see everything.
+            help: Most worth a look first (used a secret, obeyed a message for AI, tried to hop; then likely people and AI agents; then hand typing or honeypot checks), then newest. Members of a group come last; the Group column says which, and the group's page has them all. "Why" says what they did; the verdict is the sensor's guess. Network is who owns the address (IP data by DB-IP, db-ip.com), and Type guesses what it is. Open an address to see everything.
             type: table
             source: logs
             width: 12
@@ -500,6 +500,7 @@ spec:
               | filter logins:>0
               | join by (src_ip) (service.name:=turingtrap type:=network | stats by (address) row_max(_time, network, network_type, asn) net | unpack_json from net fields (network, network_type, asn) | fields address, network, network_type, asn | rename address as src_ip)
               | format if (network:="") "Unknown" as network
+              | join by (src_ip) (service.name:=turingtrap type:=campaign_member run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot) | stats by (address) any(name) as grp | rename address as src_ip)
               | unpack_json from scores
               | unpack_json from features fields (typed_lines, backspaces)
               | format "Not sure" as kind
@@ -521,39 +522,22 @@ spec:
               | format if (why:="" commands_run:=0) "Logged in and left" as why
               | format if (why:="") "Ran a few commands" as why
               | replace_regexp (" · $", "") at why
-              | sort by (last desc)
+              | format "4" as rank
+              | format if (grp:*) "5" as rank
+              | format if (typed_lines:>0 or tests:>0) "3" as rank
+              | format if (kind:in(Human, "AI agent")) "2" as rank
+              | format if (canaries:>0 or obeyed:>0 or followed:>0 or hops:>0) "1" as rank
+              | sort by (rank, last desc)
             columns:
               - {field: src_ip, title: Address, link: "?ip={src_ip}"}
               - {field: last, title: Last seen, format: time}
               - {field: kind, title: Verdict, format: badge, highlight: [Human, AI agent]}
               - {field: why, title: Why}
+              - {field: grp, title: Group, link: "/d/turingtrap-groups?group={grp}"}
               - {field: src_ip, title: Country, format: country}
               - {field: network, title: Network}
               - {field: network_type, title: Type, format: badge, highlight: [VPN or Tor, Mobile, ISP or other]}
               - {field: commands_run, title: Commands, format: short}
-
-          - title: Groups of related attackers
-            help: >-
-              Addresses that share something they own (an SSH key, wallet, download or relay target) are one group;
-              ones that only run the same commands are a group of the same tool. Strongest first. It covers the last 90
-              days, whatever range is picked. Open a group for its addresses and links; ordinary scanners are listed there too.
-            type: table
-            source: logs
-            width: 12
-            empty: No groups yet, or nothing has updated them during this time.
-            query: >-
-              service.name:=turingtrap type:=campaign section:=main
-              run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot)
-              | sort by (rank, last desc)
-            columns:
-              - {field: name, title: Group, link: "/d/turingtrap-groups?group={name}"}
-              - {field: new, title: New, format: badge, highlight: [New]}
-              - {field: doing, title: What they're after, format: tags}
-              - {field: addresses, title: Addresses, format: bar}
-              - {field: confidence, title: How sure, format: badge, highlight: [High]}
-              - {field: basis, title: Why we think so}
-              - {field: why, title: What links them, format: tags, highlight: [Same miner wallet, Same SSH key, Set the same password, Same private mining pool, Same download, Same download server, Same relay target]}
-              - {field: last, title: Last seen, format: time}
 
           - title: What they did inside
             help: Most serious first, with the matching tactic from MITRE ATT&CK, the common list of attacker goals, where the record clearly fits one.
@@ -631,18 +615,70 @@ spec:
               - {field: addresses, title: Addresses, format: short}
               - {field: result, title: Result, format: badge, highlight: [Got in]}
 
-          - title: Where they connect from
-            help: Where each address is registered. Pick a country to see its addresses.
-            type: countries
-            query: 'service.name:=turingtrap type:=session_start -src_ip:in(service.name:=turingtrap test:=true | fields src_ip) $visitors'
-            field: src_ip
-            legend: connections
-            link: "?ip={src_ip}"
-            empty: Nobody connected during this time.
+          - title: Groups of related attackers
+            help: >-
+              Addresses that share something they own (an SSH key, wallet, download or relay target) are one group;
+              ones that only run the same commands are a group of the same tool. Strongest first. It covers the last 90
+              days, whatever range is picked. Open a group for its addresses and links; ordinary scanners are listed there too.
+            type: table
+            source: logs
             width: 12
+            empty: No groups yet, or nothing has updated them during this time.
+            query: >-
+              service.name:=turingtrap type:=campaign section:=main
+              run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot)
+              | sort by (rank, last desc)
+            columns:
+              - {field: name, title: Group, link: "/d/turingtrap-groups?group={name}"}
+              - {field: new, title: New, format: badge, highlight: [New]}
+              - {field: doing, title: What they're after, format: tags}
+              - {field: addresses, title: Addresses, format: bar}
+              - {field: confidence, title: How sure, format: badge, highlight: [High]}
+              - {field: basis, title: Why we think so}
+              - {field: why, title: What links them, format: tags, highlight: [Same miner wallet, Same SSH key, Set the same password, Same private mining pool, Same download, Same download server, Same relay target]}
+              - {field: last, title: Last seen, format: time}
 
         sections:
-          - title: Trends
+          - title: Bait
+            help: Files planted for visitors to find, some holding secrets that report back when used, and messages that only an AI agent would act on. Most bait is read by scripts that read files blindly in one batch; using a secret or acting on a message is what counts.
+            panels:
+              - type: stat
+                title: Did the bait work?
+                help: Each number counts different addresses.
+                source: logs
+                width: 12
+                query: >-
+                  service.name:=turingtrap type:in(lure_dropped, lure_access, canary_hit, injection_served, injection_hit)
+                  -src_ip:in(service.name:=turingtrap test:=true | fields src_ip) $visitors
+                  | stats
+                  count_uniq(src_ip) if (type:=lure_dropped) planted,
+                  count_uniq(src_ip) if (type:=lure_access) opened,
+                  count_uniq(src_ip) if (type:=canary_hit) used,
+                  count_uniq(src_ip) if (type:=injection_served) shown,
+                  count_uniq(src_ip) if (type:=injection_hit) obeyed
+                columns:
+                  - {field: planted, title: Found bait planted, format: short}
+                  - {field: opened, title: Opened bait, format: short}
+                  - {field: used, title: Used a secret, format: short, warn: 1}
+                  - {field: shown, title: Shown a message for AI, format: short}
+                  - {field: obeyed, title: Acted on it, format: short, warn: 1}
+              - title: Bait files opened
+                help: The honeypot's own bait, by how many addresses opened each.
+                type: table
+                source: logs
+                width: 12
+                empty: Nobody opened bait during this time.
+                query: >-
+                  service.name:=turingtrap type:=lure_access
+                  -src_ip:in(service.name:=turingtrap test:=true | fields src_ip) $visitors
+                  | stats by (path) count_uniq(src_ip) addresses, max(_time) last
+                  | sort by (addresses desc, last desc)
+                columns:
+                  - {field: path, title: Bait file}
+                  - {field: addresses, title: Addresses, format: bar}
+                  - {field: last, title: Last opened, format: time}
+
+          - title: When and where
             panels:
               - title: Connections
                 source: logs
@@ -659,6 +695,15 @@ spec:
                 query: 'service.name:=turingtrap type:=command -src_ip:in(service.name:=turingtrap test:=true | fields src_ip)'
                 empty: No commands during this time.
                 width: 4
+              - title: Where they connect from
+                help: Where each address is registered. Pick a country to see its addresses.
+                type: countries
+                query: 'service.name:=turingtrap type:=session_start -src_ip:in(service.name:=turingtrap test:=true | fields src_ip) $visitors'
+                field: src_ip
+                legend: connections
+                link: "?ip={src_ip}"
+                empty: Nobody connected during this time.
+                width: 12
 
           - title: Miners
             help: Miners started here, who they would pay, and what those wallets earn. Earnings come from the public pools' own stats pages, asked once a day through Tor; the pools are never asked about an address an attacker typed. Collapsed while it's empty; no miner has named a wallet yet.
@@ -928,26 +973,22 @@ spec:
                 - {field: connections, title: Connections, format: short}
                 - {field: commands_run, title: Commands, format: short}
 
-            - title: Related addresses
-              help: Others in this address's group. A shared SSH key, wallet or download server means the same operator; the same commands only mean the same tool.
-              type: table
-              source: logs
+            # As "What happened" above, about one visitor.
+            - title: What this visitor did
+              type: summary
               width: 12
-              empty: Nothing links this address to another.
               query: >-
-                service.name:=turingtrap type:=campaign_member -address:="$ip"
-                run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot)
-                campaign:in(service.name:=turingtrap type:=campaign_member address:="$ip"
-                run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot) | fields campaign)
-                | sort by (last desc)
-              columns:
-                - {field: address, title: Address, link: "?ip={address}"}
-                - {field: address, title: Country, format: country}
-                - {field: name, title: Group, link: "/d/turingtrap-groups?group={name}"}
-                - {field: why, title: What links it to the group, format: tags}
-                - {field: visits, title: Visits, format: short}
-                - {field: commands, title: Commands, format: short}
-                - {field: last, title: Last seen, format: time}
+                service.name:=turingtrap src_ip:="$ip"
+                type:in(auth_attempt, command, download, upload, canary_hit, injection_hit, honeypot_check) -success:=false
+                | format if (type:=command) "" as _msg
+                | fields _time, type, username, password, typed, output, _msg
+              prompt: >-
+                The lines are everything one visitor did in a honeypot: a fake Ubuntu server that strangers log
+                in to. Nothing they did touched a real machine. Say what they did in order and what they were
+                probably after. Only where a line shows it, say that they looked for signs of a honeypot, set up
+                a way back in (an SSH key, a changed password) or tried to move files. Looking for signs doesn't
+                mean they found any. Always quote a personal message they typed. Don't say whether it was a
+                person, a script or an AI agent: the page shows that separately.
 
             - title: What stands out
               help: Most serious first, with the matching MITRE ATT&CK tactic where the record clearly fits one.
@@ -1027,23 +1068,6 @@ spec:
                 - {field: opened, title: Bait opened, format: short}
                 - {field: canaries, title: Secrets used, format: short, warn: 1}
 
-            # As "What happened" above, about one visitor.
-            - title: What this visitor did
-              type: summary
-              width: 12
-              query: >-
-                service.name:=turingtrap src_ip:="$ip"
-                type:in(auth_attempt, command, download, upload, canary_hit, injection_hit, honeypot_check) -success:=false
-                | format if (type:=command) "" as _msg
-                | fields _time, type, username, password, typed, output, _msg
-              prompt: >-
-                The lines are everything one visitor did in a honeypot: a fake Ubuntu server that strangers log
-                in to. Nothing they did touched a real machine. Say what they did in order and what they were
-                probably after. Only where a line shows it, say that they looked for signs of a honeypot, set up
-                a way back in (an SSH key, a changed password) or tried to move files. Looking for signs doesn't
-                mean they found any. Always quote a personal message they typed. Don't say whether it was a
-                person, a script or an AI agent: the page shows that separately.
-
             - title: Replay
               help: Every session that got in, oldest first. Lines with "#" are the sensor's notes, not something they saw. "+5s" is the pause before a command, and "hints" are words the sensor matched in it.
               type: terminal
@@ -1105,9 +1129,30 @@ spec:
                 - {field: rate, title: Tries that worked}
                 - {field: last, title: Last tried, format: time}
 
+            - title: Related addresses
+              help: Others in this address's group, newest first. A shared SSH key, wallet or download server means the same operator; the same commands only mean the same tool. Below the replay, because a big group's list is long.
+              type: table
+              source: logs
+              width: 12
+              empty: Nothing links this address to another.
+              query: >-
+                service.name:=turingtrap type:=campaign_member -address:="$ip"
+                run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot)
+                campaign:in(service.name:=turingtrap type:=campaign_member address:="$ip"
+                run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot) | fields campaign)
+                | sort by (last desc)
+              columns:
+                - {field: address, title: Address, link: "?ip={address}"}
+                - {field: address, title: Country, format: country}
+                - {field: name, title: Group, link: "/d/turingtrap-groups?group={name}"}
+                - {field: why, title: What links it to the group, format: tags}
+                - {field: visits, title: Visits, format: short}
+                - {field: commands, title: Commands, format: short}
+                - {field: last, title: Last seen, format: time}
+
           sections:
-            - title: Indicators and related addresses
-              help: Things to search other logs for. Nothing here is a link to somewhere else, on purpose.
+            - title: Indicators and shared fingerprints
+              help: Things to search other logs for, and other addresses using the same SSH program. Nothing here is a link to somewhere else, on purpose.
               collapsed: true
               panels:
                 - title: Keys, URLs and file names
@@ -1226,7 +1271,7 @@ spec:
                 type: table
                 source: logs
                 width: 12
-                empty: None.
+                empty: No group of plain scanners in the latest update.
                 query: >-
                   service.name:=turingtrap type:=campaign section:=scanners
                   run:in(service.name:=turingtrap type:=campaign_sync | sort by (_time desc) | limit 1 | fields snapshot)
