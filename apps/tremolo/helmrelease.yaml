@@ -1420,7 +1420,10 @@ spec:
 
           # From the sensor's own score (crates/lures/src/assess.rs).
           MIN_SCORE = 0.85
-          MIN_COMMANDS = 3
+          # The score swings early on: the X369 botnet reached 0.96 at its fourth
+          # command before falling to 0.3. Judge each session on its latest score,
+          # after enough commands to mean something.
+          MIN_COMMANDS = 5
 
           def check(now):
               out = []
@@ -1440,7 +1443,13 @@ spec:
                       key = session,
                   ))
               visitors = {}
+              judged = {}
               for e in logs("service.name:=turingtrap type:=assessment -test:=true", since = "15m", limit = 200):
+                  # Newest first: only a session's latest score counts.
+                  full = e.get("session", "")
+                  if full in judged:
+                      continue
+                  judged[full] = True
                   if float(e.get("agent", 0)) < MIN_SCORE or int(e.get("commands", 0)) < MIN_COMMANDS:
                       continue
                   # One alert per address: agents often open a connection per command.
