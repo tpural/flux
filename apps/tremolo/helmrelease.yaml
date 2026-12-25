@@ -415,27 +415,6 @@ spec:
                 level: warn
                 problem: "{value} records never reached tremolo, so this page is missing some. The VPS still has them all."
 
-          - title: Connected now
-            type: live
-            width: 12
-            help: Who is in the fake server right now and what they last ran, updated within seconds. Point at the list to hold it still.
-            query: 'service.name:=turingtrap type:in(session_start, session_end, auth_attempt, command, exec, download, forward_request, canary_hit, lure_access) | format if (type:=exec) "<command>" as line'
-            link: "?ip={src_ip}"
-            empty: Nobody is connected.
-            live:
-              key: session
-              type: type
-              start: session_start
-              end: session_end
-              idle: 15m
-              window: 1h
-              columns:
-                - {field: src_ip, title: Address}
-                - {field: src_ip, title: Country, format: country}
-                - {field: persona, title: Server, format: badge}
-                - {field: line, title: Last command}
-              feed: [type, src_ip, line]
-
           - type: stat
             title: How far they got
             help: Each number counts different addresses, not connections.
