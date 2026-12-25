@@ -682,7 +682,8 @@ spec:
                 width: 4
 
           - title: Miners
-            help: Miners started here, who they would pay, and what those wallets earn. Earnings come from the public pools' own stats pages, asked once a day through Tor; the pools are never asked about an address an attacker typed.
+            help: Miners started here, who they would pay, and what those wallets earn. Earnings come from the public pools' own stats pages, asked once a day through Tor; the pools are never asked about an address an attacker typed. Collapsed while it's empty; no miner has named a wallet yet.
+            collapsed: true
             panels:
               - type: stat
                 title: Miners set up here
@@ -810,7 +811,7 @@ spec:
 
           - title: Sensor and your tests
             id: sensor
-            help: The watchdog's findings, how the sensor is coping, and sessions from your own addresses.
+            help: The watchdog's findings, how the sensor is coping, and your own sessions and labelled runs.
             collapsed: true
             panels:
               - title: Watchdog findings
@@ -831,19 +832,15 @@ spec:
                   - {field: kind, title: Kind, format: badge, highlight: [Needs a look]}
                   - {field: _msg, title: Finding}
                 width: 12
-              - title: Connected now
-                type: stat
-                query: 'sum(turingtrap_active_sessions) or vector(0)'
-                width: 4
               - title: Turned away by connection limits
                 type: stat
                 query: 'sum(increase(turingtrap_connections_rejected_total[$__range])) or vector(0)'
-                width: 4
+                width: 6
               - title: Records lost
                 type: stat
                 query: 'sum(increase(turingtrap_export_dropped_total[$__range])) or vector(0)'
                 warn: 1
-                width: 4
+                width: 6
               - title: Commands the AI had to answer
                 help: Commands the fake shell has no built-in answer for. An error means the AI was busy, off or too slow.
                 type: stat
@@ -856,24 +853,55 @@ spec:
                   - {field: cached, title: From its cache, format: short}
                   - {field: errors, title: With an error, format: short}
                 width: 12
-              - title: Your test sessions
+              - type: stat
+                title: Labelled runs
+                help: Your own runs with a known answer (scripts/labelled-run.sh), and how often the sensor's verdict matched the label. A label starts with agent, human or bot.
+                source: logs
+                width: 12
+                query: >-
+                  service.name:=turingtrap type:=session_end test:=true label:*
+                  | format "Not sure" as kind
+                  | format if (verdict:=bot) "Bot" as kind
+                  | format if (verdict:=human) "Human" as kind
+                  | format if (verdict:=agent) "AI agent" as kind
+                  | format "Wrong" as right
+                  | format if (label:~"^agent" verdict:=agent) "Right" as right
+                  | format if (label:~"^human" verdict:=human) "Right" as right
+                  | format if (label:~"^bot" verdict:=bot) "Right" as right
+                  | format if (-label:*) "" as right
+                  | format if (-label:*) "none" as label
+                  | stats count() runs, count() if (right:=Right) right, count() if (right:=Wrong) wrong
+                columns:
+                  - {field: runs, title: Runs, format: short}
+                  - {field: right, title: Verdict right, format: short}
+                  - {field: wrong, title: Verdict wrong, format: short, warn: 1}
+              - title: Your sessions
+                help: Every session from your own addresses, newest first. Labelled ones show whether the verdict matched; the rest are plain tests.
                 type: table
                 source: logs
-                empty: No tests during this time.
+                empty: No sessions of yours during this time.
                 query: >-
                   service.name:=turingtrap type:=session_end test:=true
                   | format "Not sure" as kind
                   | format if (verdict:=bot) "Bot" as kind
                   | format if (verdict:=human) "Human" as kind
                   | format if (verdict:=agent) "AI agent" as kind
-                  | fields _time, src_ip, kind, commands, duration_ms
+                  | format "Wrong" as right
+                  | format if (label:~"^agent" verdict:=agent) "Right" as right
+                  | format if (label:~"^human" verdict:=human) "Right" as right
+                  | format if (label:~"^bot" verdict:=bot) "Right" as right
+                  | format if (-label:*) "" as right
+                  | format if (-label:*) "none" as label
+                  | fields _time, src_ip, label, kind, right, commands, duration_ms, session
                   | sort by (_time desc)
                 columns:
                   - {field: _time, title: Ended, format: time}
-                  - {field: src_ip, title: Address, link: "?ip={src_ip}"}
+                  - {field: label, title: Label, format: badge}
                   - {field: kind, title: Verdict, format: badge}
+                  - {field: right, title: "Right?", format: badge, highlight: [Wrong]}
                   - {field: commands, title: Commands, format: short}
                   - {field: duration_ms, title: Lasted, format: ms}
+                  - {field: src_ip, title: Address, link: "?ip={src_ip}"}
                 width: 12
 
         detail:
